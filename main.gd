@@ -37,6 +37,7 @@ var mat_pizarra: StandardMaterial3D
 var mat_puerta: StandardMaterial3D
 var mat_pantalla: StandardMaterial3D
 var mat_espejo: StandardMaterial3D
+var mat_vidrio: StandardMaterial3D
 
 var jugador: CharacterBody3D
 var figura: Node3D
@@ -58,6 +59,7 @@ func _ready() -> void:
 	_crear_luces()
 	_crear_figura()
 	_crear_oficina()
+	_crear_exterior()
 	_crear_jugador()
 	_crear_hud()
 
@@ -152,6 +154,8 @@ func _crear_materiales() -> void:
 	mat_puerta = _mat(Color(0.38, 0.27, 0.17), 0.7)
 	mat_pantalla = _mat_emisivo(Color(0.25, 0.75, 0.65), 1.2)
 	mat_espejo = _mat_emisivo(Color(0.35, 0.42, 0.45), 0.4)
+	mat_vidrio = _mat(Color(0.45, 0.62, 0.70, 0.25), 0.1)
+	mat_vidrio.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 
 # ---------- Ambiente ----------
@@ -362,7 +366,9 @@ func _crear_oficina() -> void:
 	_csg(Vector3(-7.3, yc, -9.0), Vector3(0.2, h, 4.4), mat_azulejo)             # oeste
 
 	# Pared entre baño y oficina (con hueco para la puerta del baño)
-	_pared_x_con_puerta(-11.1, -3.7, -10.9, -5.0, 1.0, h, mat_pared_of)
+	_pared_x_con_puerta(-11.1, -3.7, -7.4, -5.0, 1.0, h, mat_pared_of)
+	# Fachada de la oficina: puerta de entrada desde afuera y una ventana
+	_fachada(h)
 	# Pared entre oficina y sala de reuniones (con hueco para su puerta)
 	_pared_x_con_puerta(-16.3, -3.7, -10.9, -8.5, 1.0, h, mat_pared_of)
 
@@ -374,6 +380,7 @@ func _crear_oficina() -> void:
 	_puerta(Vector3(-3.6, 0.0, -12.8), 1.2, false, 90.0)    # principal: pasillo -> oficina
 	_puerta(Vector3(-5.5, 0.0, -11.1), 1.0, true, -90.0)    # baño (abre hacia adentro del baño)
 	_puerta(Vector3(-9.0, 0.0, -16.3), 1.0, true, 90.0)     # sala de reuniones
+	_puerta(Vector3(-8.9, 0.0, -11.1), 1.0, true, 90.0)     # entrada desde afuera (abre hacia la oficina)
 
 	# Luces
 	_luz_interior(Vector3(-7.3, 2.5, -13.7), 7.0, 1.2)                # oficina
@@ -408,6 +415,26 @@ func _crear_oficina() -> void:
 
 	_visual(self, Vector3(-10.66, 1.6, -19.4), Vector3(0.04, 1.2, 2.6), mat_pizarra)
 	_cartel("STOCK A-14-03\nSISTEMA 48 / FISICO 46\n¿QUIÉN LO MOVIÓ?", Vector3(-10.63, 1.6, -19.4), 90.0, 40, Color(0.10, 0.10, 0.18))
+
+
+# Pared norte de la oficina, del lado de afuera: puerta de entrada (x -8.9 a -7.9)
+# y ventana (x -10.5 a -9.3, y 0.9 a 2.0).
+func _fachada(h: float) -> void:
+	var z := -11.1
+	_csg(Vector3(-7.65, h / 2.0, z), Vector3(0.5, h, 0.2), mat_pared_of)                 # al este de la puerta
+	_csg(Vector3(-8.4, PUERTA_ALTO + (h - PUERTA_ALTO) / 2.0, z), Vector3(1.0, h - PUERTA_ALTO, 0.2), mat_pared_of)   # arriba de la puerta
+	var muro := CSGBox3D.new()
+	muro.size = Vector3(2.0, h, 0.2)
+	muro.position = Vector3(-9.9, h / 2.0, z)
+	muro.material = mat_pared_of
+	muro.use_collision = true
+	add_child(muro)
+	var hueco := CSGBox3D.new()
+	hueco.operation = CSGShape3D.OPERATION_SUBTRACTION
+	hueco.size = Vector3(1.2, 1.1, 0.4)
+	hueco.position = Vector3(0.0, 1.45 - h / 2.0, 0.0)
+	muro.add_child(hueco)
+	_solido(self, Vector3(-9.9, 1.45, z), Vector3(1.22, 1.12, 0.04), mat_vidrio)
 
 
 # Pared que va a lo largo de X (en la altura z), con un hueco para una puerta.
@@ -521,12 +548,20 @@ func _silla(padre: Node3D, pos: Vector3, giro: float) -> void:
 	_solido(s, Vector3(0, 0.22, 0), Vector3(0.06, 0.44, 0.06), mat_silla)      # pata
 
 
+# ---------- Exterior (explanada, fachada, cerco) ----------
+
+func _crear_exterior() -> void:
+	var ext := Node3D.new()
+	ext.set_script(load("res://Exterior.gd"))
+	add_child(ext)
+
+
 # ---------- Jugador ----------
 
 func _crear_jugador() -> void:
 	jugador = CharacterBody3D.new()
 	jugador.set_script(load("res://player.gd"))
-	jugador.position = Vector3(0.0, 0.05, -1.5)
+	jugador.position = Vector3(-8.4, 0.05, -2.0)   # arranca afuera, mirando la entrada de la oficina
 	add_child(jugador)
 
 
