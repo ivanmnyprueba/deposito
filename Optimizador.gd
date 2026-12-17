@@ -59,6 +59,9 @@ func _marcar_excluidos() -> void:
 		excluir[jug] = true
 	for p in get_tree().get_nodes_in_group("palets"):
 		excluir[p] = true
+	# Cualquier cosa que se mueva o cambie: add_to_group("no_unir")
+	for p in get_tree().get_nodes_in_group("no_unir"):
+		excluir[p] = true
 	var tareas := main.get_node_or_null("Tareas")
 	if tareas:
 		for p in tareas.get("portones"):
