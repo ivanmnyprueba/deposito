@@ -1,0 +1,18 @@
+[gd_scene format=3 uid="uid://c281k8fs0fb31"]
+
+[ext_resource type="Script" uid="uid://cecoey6vdtur8" path="res://main.gd" id="1"]
+[ext_resource type="Script" uid="uid://b1ny8cvbvpg5p" path="res://montacargas.gd" id="2"]
+[ext_resource type="Script" uid="uid://dcip7o7yo8ys5" path="res://ampliacion.gd" id="3"]
+[ext_resource type="PackedScene" uid="uid://d248l1rqt3k1o" path="res://character/Untitled.glb" id="4_1bvp3"]
+
+[node name="Main" type="Node3D" unique_id=1898310302]
+script = ExtResource("1")
+
+[node name="Montacargas" type="CharacterBody3D" parent="." unique_id=1547929422]
+script = ExtResource("2")
+
+[node name="Ampliacion" type="Node3D" parent="." unique_id=1379283692]
+script = ExtResource("3")
+
+[node name="Untitled" parent="." unique_id=1957268155 instance=ExtResource("4_1bvp3")]
+transform = Transform3D(0.87660086, 0.05236669, -0.10978904, 0, 0.79878795, 0.38100234, 0.12163842, -0.37738642, 0.791207, 0.095, 0.03, -3.44)

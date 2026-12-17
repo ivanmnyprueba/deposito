@@ -1,0 +1,19 @@
+COMO ABRIR EL PROYECTO
+
+1. Descomprimi este zip en una carpeta (por ejemplo C:\Proyectos\Deposito).
+2. Abri Godot 4 (version estandar, no la .NET).
+3. En el Administrador de proyectos toca "Importar", elegi el archivo
+   project.godot de esa carpeta y toca "Importar y editar".
+   Si pregunta por convertir o actualizar el proyecto, acepta.
+4. Apreta F5 (o el boton de play arriba a la derecha) para probarlo.
+
+CONTROLES
+WASD mover | Shift correr | Espacio saltar | F filtro VHS | Esc suelta el mouse
+
+ARCHIVOS
+main.tscn     escena principal (casi vacia, solo carga main.gd)
+main.gd       arma el pasillo, estantes, luces, HUD y filtro por codigo
+player.gd     jugador en primera persona
+vhs.gdshader  filtro VHS (pixelado, scanlines, ruido, aberracion)
+
+Si tu PC va lenta: en main.gd cambia SOMBRAS de true a false.
