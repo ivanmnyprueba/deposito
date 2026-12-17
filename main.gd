@@ -7,6 +7,7 @@ const ANCHO := 7.0
 const ALTO := 4.0
 const ALTO_OF := 3.0        # altura del techo en la oficina
 const PUERTA_ALTO := 2.2
+const Destr := preload("res://Destruccion.gd")   # física y destrucción
 const SOMBRAS := true   # ponelo en false si tu PC va lenta
 
 var rng := RandomNumberGenerator.new()
@@ -38,6 +39,7 @@ var mat_puerta: StandardMaterial3D
 var mat_pantalla: StandardMaterial3D
 var mat_espejo: StandardMaterial3D
 var mat_vidrio: StandardMaterial3D
+var mat_fachada: StandardMaterial3D
 
 var jugador: CharacterBody3D
 var figura: Node3D
@@ -60,8 +62,12 @@ func _ready() -> void:
 	_crear_figura()
 	_crear_oficina()
 	_crear_exterior()
+	_crear_destruccion()
 	_crear_jugador()
 	_crear_hud()
+	var pr := Node.new()
+	pr.set_script(load("res://Prueba.gd"))
+	add_child(pr)
 
 
 func _process(delta: float) -> void:
@@ -128,6 +134,7 @@ func _mat_emisivo(color: Color, energia := 2.0) -> StandardMaterial3D:
 
 
 func _crear_materiales() -> void:
+	mat_fachada = _mat(Color(0.45, 0.50, 0.60), 0.8)
 	mat_piso = _mat(Color(0.30, 0.30, 0.31))
 	mat_pared = _mat(Color(0.42, 0.44, 0.46))
 	mat_techo = _mat(Color(0.20, 0.21, 0.23))
@@ -201,7 +208,7 @@ func _visual(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> MeshIn
 
 
 # Caja visual con colisión
-func _solido(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> void:
+func _solido(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material, tipo := "mueble") -> void:
 	var mi := _visual(padre, pos, tam, mat)
 	var cuerpo := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -210,6 +217,48 @@ func _solido(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> void:
 	cs.shape = bs
 	cuerpo.add_child(cs)
 	mi.add_child(cuerpo)
+	match tipo:
+		"pared": Destr.marcar(cuerpo, "pared", 4.0, 70.0)
+		"puerta": Destr.marcar(cuerpo, "puerta", 2.5, 40.0)
+		"vidrio":
+			Destr.marcar(cuerpo, "vidrio", 1.5, 10.0)
+			mi.set_meta("vidrio", true)
+		"caja": Destr.marcar(cuerpo, "caja", 2.5, 40.0)
+		"mueble": Destr.marcar(cuerpo, "mueble", 2.5, 40.0)
+
+
+# Pared rompible: se arma con paneles de ~1.5 m (cada uno se rompe por separado)
+func _muro(pos: Vector3, tam: Vector3, mat: Material) -> void:
+	var a_lo_x := tam.x >= tam.z
+	var largo := tam.x if a_lo_x else tam.z
+	var nh := maxi(1, int(ceil(largo / 1.5 - 0.01)))
+	var nv := maxi(1, int(ceil(tam.y / 1.5 - 0.01)))
+	var paso_h := largo / nh
+	var paso_v := tam.y / nv
+	for i in nh:
+		for j in nv:
+			var off := -largo / 2.0 + paso_h * (i + 0.5)
+			var cy := pos.y - tam.y / 2.0 + paso_v * (j + 0.5)
+			var p: Vector3
+			var t: Vector3
+			if a_lo_x:
+				p = Vector3(pos.x + off, cy, pos.z)
+				t = Vector3(paso_h, paso_v, tam.z)
+			else:
+				p = Vector3(pos.x, cy, pos.z + off)
+				t = Vector3(tam.x, paso_v, paso_h)
+			_solido(self, p, t, mat, "pared")
+
+
+func quitar_puerta(p: Node3D) -> void:
+	puertas.erase(p)
+
+
+func _crear_destruccion() -> void:
+	var d := Node3D.new()
+	d.name = "Destruccion"
+	d.set_script(Destr)
+	add_child(d)
 
 
 func _crear_pasillo() -> void:
@@ -260,6 +309,7 @@ func _estante(centro: Vector3) -> void:
 	cs.position.y = 1.6
 	cuerpo.add_child(cs)
 	raiz.add_child(cuerpo)
+	Destr.marcar(cuerpo, "rack", 3.5, 300.0)
 
 	# Postes
 	for sx in [-0.46, 0.46]:
@@ -280,7 +330,8 @@ func _estante(centro: Vector3) -> void:
 				break
 			if rng.randf() < 0.8:
 				var mat := mat_carton_a if rng.randf() < 0.5 else mat_carton_b
-				_visual(raiz, Vector3(0, y + 0.03 + alto / 2.0, zc + ancho / 2.0), Vector3(fondo, alto, ancho), mat)
+				var caja := _visual(raiz, Vector3(0, y + 0.03 + alto / 2.0, zc + ancho / 2.0), Vector3(fondo, alto, ancho), mat)
+				caja.set_meta("carga", true)
 			zc += ancho + 0.1
 
 
@@ -288,10 +339,10 @@ func _crear_pallet() -> void:
 	var raiz := Node3D.new()
 	raiz.position = Vector3(0.6, 0, -12.5)
 	add_child(raiz)
-	_solido(raiz, Vector3(0, 0.08, 0), Vector3(1.2, 0.16, 0.9), mat_tabla)
-	_solido(raiz, Vector3(-0.28, 0.5, 0), Vector3(0.55, 0.55, 0.8), mat_carton_a)
-	_solido(raiz, Vector3(0.3, 0.45, 0.05), Vector3(0.5, 0.45, 0.7), mat_carton_b)
-	_solido(raiz, Vector3(-0.1, 1.0, 0), Vector3(0.6, 0.45, 0.7), mat_carton_b)
+	_solido(raiz, Vector3(0, 0.08, 0), Vector3(1.2, 0.16, 0.9), mat_tabla, "caja")
+	_solido(raiz, Vector3(-0.28, 0.5, 0), Vector3(0.55, 0.55, 0.8), mat_carton_a, "caja")
+	_solido(raiz, Vector3(0.3, 0.45, 0.05), Vector3(0.5, 0.45, 0.7), mat_carton_b, "caja")
+	_solido(raiz, Vector3(-0.1, 1.0, 0), Vector3(0.6, 0.45, 0.7), mat_carton_b, "caja")
 
 
 # ---------- Luces del pasillo ----------
@@ -362,8 +413,8 @@ func _crear_oficina() -> void:
 	_csg(Vector3(-7.3, h + 0.1, -16.9), Vector3(7.2, 0.2, 11.4), mat_techo_of)   # oficina y sala
 
 	# Paredes del baño
-	_csg(Vector3(-5.55, yc, -6.9), Vector3(3.7, h, 0.2), mat_azulejo)            # norte
-	_csg(Vector3(-7.3, yc, -9.0), Vector3(0.2, h, 4.4), mat_azulejo)             # oeste
+	_muro(Vector3(-5.55, yc, -6.9), Vector3(3.7, h, 0.2), mat_azulejo)            # norte
+	_muro(Vector3(-7.3, yc, -9.0), Vector3(0.2, h, 4.4), mat_azulejo)             # oeste
 
 	# Pared entre baño y oficina (con hueco para la puerta del baño)
 	_pared_x_con_puerta(-11.1, -3.7, -7.4, -5.0, 1.0, h, mat_pared_of)
@@ -373,8 +424,8 @@ func _crear_oficina() -> void:
 	_pared_x_con_puerta(-16.3, -3.7, -10.9, -8.5, 1.0, h, mat_pared_of)
 
 	# Pared oeste y pared sur (oficina + sala)
-	_csg(Vector3(-10.8, yc, -16.9), Vector3(0.2, h, 11.4), mat_pared_of)
-	_csg(Vector3(-7.3, yc, -22.5), Vector3(7.2, h, 0.2), mat_pared_of)
+	_muro(Vector3(-10.8, yc, -16.9), Vector3(0.2, h, 11.4), mat_pared_of)
+	_muro(Vector3(-7.3, yc, -22.5), Vector3(7.2, h, 0.2), mat_pared_of)
 
 	# Puertas (bisagra, largo, si va a lo largo de X, ángulo al abrir)
 	_puerta(Vector3(-3.6, 0.0, -12.8), 1.2, false, 90.0)    # principal: pasillo -> oficina
@@ -421,20 +472,13 @@ func _crear_oficina() -> void:
 # y ventana (x -10.5 a -9.3, y 0.9 a 2.0).
 func _fachada(h: float) -> void:
 	var z := -11.1
-	_csg(Vector3(-7.65, h / 2.0, z), Vector3(0.5, h, 0.2), mat_pared_of)                 # al este de la puerta
-	_csg(Vector3(-8.4, PUERTA_ALTO + (h - PUERTA_ALTO) / 2.0, z), Vector3(1.0, h - PUERTA_ALTO, 0.2), mat_pared_of)   # arriba de la puerta
-	var muro := CSGBox3D.new()
-	muro.size = Vector3(2.0, h, 0.2)
-	muro.position = Vector3(-9.9, h / 2.0, z)
-	muro.material = mat_pared_of
-	muro.use_collision = true
-	add_child(muro)
-	var hueco := CSGBox3D.new()
-	hueco.operation = CSGShape3D.OPERATION_SUBTRACTION
-	hueco.size = Vector3(1.2, 1.1, 0.4)
-	hueco.position = Vector3(0.0, 1.45 - h / 2.0, 0.0)
-	muro.add_child(hueco)
-	_solido(self, Vector3(-9.9, 1.45, z), Vector3(1.22, 1.12, 0.04), mat_vidrio)
+	_muro(Vector3(-7.65, h / 2.0, z), Vector3(0.5, h, 0.2), mat_fachada)                 # al este de la puerta
+	_muro(Vector3(-8.4, PUERTA_ALTO + (h - PUERTA_ALTO) / 2.0, z), Vector3(1.0, h - PUERTA_ALTO, 0.2), mat_fachada)   # arriba de la puerta
+	_muro(Vector3(-10.7, h / 2.0, z), Vector3(0.4, h, 0.2), mat_fachada)                 # oeste de la ventana
+	_muro(Vector3(-9.9, 0.45, z), Vector3(1.2, 0.9, 0.2), mat_fachada)                   # bajo la ventana
+	_muro(Vector3(-9.9, 2.0 + (h - 2.0) / 2.0, z), Vector3(1.2, h - 2.0, 0.2), mat_fachada)   # sobre la ventana
+	_muro(Vector3(-9.1, h / 2.0, z), Vector3(0.4, h, 0.2), mat_fachada)                  # entre ventana y puerta
+	_solido(self, Vector3(-9.9, 1.45, z), Vector3(1.22, 1.12, 0.04), mat_vidrio, "vidrio")
 
 
 # Pared que va a lo largo de X (en la altura z), con un hueco para una puerta.
@@ -442,10 +486,10 @@ func _fachada(h: float) -> void:
 func _pared_x_con_puerta(z: float, x_a: float, x_b: float, x_puerta: float, ancho: float, alto: float, mat: Material) -> void:
 	var borde_e := x_puerta + ancho / 2.0
 	var borde_o := x_puerta - ancho / 2.0
-	_csg(Vector3((x_a + borde_e) / 2.0, alto / 2.0, z), Vector3(x_a - borde_e, alto, 0.2), mat)
-	_csg(Vector3((borde_o + x_b) / 2.0, alto / 2.0, z), Vector3(borde_o - x_b, alto, 0.2), mat)
+	_muro(Vector3((x_a + borde_e) / 2.0, alto / 2.0, z), Vector3(x_a - borde_e, alto, 0.2), mat)
+	_muro(Vector3((borde_o + x_b) / 2.0, alto / 2.0, z), Vector3(borde_o - x_b, alto, 0.2), mat)
 	var alto_din := alto - PUERTA_ALTO
-	_csg(Vector3(x_puerta, PUERTA_ALTO + alto_din / 2.0, z), Vector3(ancho, alto_din, 0.2), mat)
+	_muro(Vector3(x_puerta, PUERTA_ALTO + alto_din / 2.0, z), Vector3(ancho, alto_din, 0.2), mat)
 
 
 # Puerta que se abre con la tecla E.
@@ -464,7 +508,7 @@ func _puerta(bisagra: Vector3, largo: float, a_lo_largo_de_x: bool, angulo: floa
 	else:
 		tam = Vector3(0.06, PUERTA_ALTO, largo)
 		pos = Vector3(0.0, PUERTA_ALTO / 2.0, -largo / 2.0)
-	_solido(pivote, pos, tam, mat_puerta)
+	_solido(pivote, pos, tam, mat_puerta, "puerta")
 
 	pivote.set_meta("centro", bisagra + Vector3(pos.x, 1.0, pos.z))
 	pivote.set_meta("angulo", angulo)

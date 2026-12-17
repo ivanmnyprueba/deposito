@@ -10,10 +10,11 @@ const ALTO := 4.0
 const X0 := 3.5      # hasta acá llegaba el depósito original
 const X1 := 15.7     # nueva pared del fondo (este); pasillos de ~5 m
 const PUERTA_Z := -13.4   # la senda peatonal termina en la puerta de emergencia
+const Destr := preload("res://Destruccion.gd")   # física y destrucción
 
 var rng := RandomNumberGenerator.new()
 var mc: CharacterBody3D          # el montacargas
-var carga: StaticBody3D = null   # palet que llevás en las horquillas
+var carga: PhysicsBody3D = null  # palet que llevás en las horquillas
 var aviso: Label
 var n_palet := 0
 
@@ -101,11 +102,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # ---------- Agarrar / soltar palets ----------
 
-func _palet_cercano() -> StaticBody3D:
-	var mejor: StaticBody3D = null
+func _palet_cercano() -> PhysicsBody3D:
+	var mejor: PhysicsBody3D = null
 	var mejor_d := 99.0
 	var alt: float = mc.get("altura")
-	for p: StaticBody3D in get_tree().get_nodes_in_group("palets"):
+	for p: PhysicsBody3D in get_tree().get_nodes_in_group("palets"):
 		if p == carga:
 			continue
 		var l: Vector3 = mc.to_local(p.global_position)
@@ -118,9 +119,14 @@ func _palet_cercano() -> StaticBody3D:
 	return mejor
 
 
-func _agarrar(p: StaticBody3D) -> void:
+func _agarrar(p: PhysicsBody3D) -> void:
 	carga = p
 	mc.add_collision_exception_with(p)
+	# Si el palet ya tiene física (lo empujaron), lo dejamos "agarrado" y sin simular
+	if p is RigidBody3D:
+		p.set_meta("agarrado", true)
+		(p as RigidBody3D).freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		(p as RigidBody3D).freeze = true
 	var carro: Node3D = mc.get("carro")
 	p.reparent(carro)
 	p.position = Vector3(0.0, 0.07, -0.5)
@@ -143,6 +149,11 @@ func _soltar() -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit:
 		p.global_position.y = hit.position.y
+	if p is RigidBody3D:
+		p.remove_meta("agarrado")
+		(p as RigidBody3D).freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+		(p as RigidBody3D).freeze = false
+		(p as RigidBody3D).sleeping = false
 	var col: CollisionShape3D = mc.get_child(0)
 	(col.shape as BoxShape3D).size = Vector3(1.1, 1.0, 3.3)
 	col.position = Vector3(0.0, 0.5, -0.05)
@@ -240,7 +251,7 @@ func _caja(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> MeshInst
 
 
 # Caja visual con colisión (para cosas que no se pueden atravesar)
-func _solido(pos: Vector3, tam: Vector3, mat: Material) -> void:
+func _solido(pos: Vector3, tam: Vector3, mat: Material, tipo := "caja", masa := 30.0) -> void:
 	var mi := _caja(self, pos, tam, mat)
 	var cuerpo := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -249,6 +260,8 @@ func _solido(pos: Vector3, tam: Vector3, mat: Material) -> void:
 	cs.shape = bs
 	cuerpo.add_child(cs)
 	mi.add_child(cuerpo)
+	if tipo != "":
+		Destr.marcar(cuerpo, tipo, 2.5, masa)
 
 
 func _cilindro(pos: Vector3, radio_sup: float, radio_inf: float, alto: float, mat: Material) -> void:
@@ -369,21 +382,18 @@ func _racks() -> void:
 	var k := 0
 	while z > -LARGO + 2.0:
 		if i != 4:   # hueco para la senda peatonal
-			_estante(Vector3(9.0, 0.0, z))
-			_estante(Vector3(15.0, 0.0, z))
-			# Letra del módulo, del lado del pasillo
-			_placa(char(65 + k), Vector3(8.46, 3.0, z), -90.0)
-			_placa(char(65 + k), Vector3(14.46, 3.0, z), -90.0)
+			_estante(Vector3(9.0, 0.0, z), char(65 + k))
+			_estante(Vector3(15.0, 0.0, z), char(65 + k))
 			k += 1
 		z -= 2.6
 		i += 1
 
 
-func _placa(texto: String, pos: Vector3, giro: float) -> void:
+func _placa(padre: Node3D, texto: String, pos: Vector3, giro: float) -> void:
 	var raiz := Node3D.new()
 	raiz.position = pos
 	raiz.rotation_degrees.y = giro
-	add_child(raiz)
+	padre.add_child(raiz)
 	_caja(raiz, Vector3.ZERO, Vector3(0.42, 0.3, 0.03), mat_banda)
 	var l := Label3D.new()
 	l.text = texto
@@ -394,7 +404,7 @@ func _placa(texto: String, pos: Vector3, giro: float) -> void:
 	raiz.add_child(l)
 
 
-func _estante(centro: Vector3) -> void:
+func _estante(centro: Vector3, letra := "") -> void:
 	var raiz := Node3D.new()
 	raiz.position = centro
 	add_child(raiz)
@@ -407,6 +417,10 @@ func _estante(centro: Vector3) -> void:
 	cs.position.y = 1.6
 	cuerpo.add_child(cs)
 	raiz.add_child(cuerpo)
+	Destr.marcar(cuerpo, "rack", 3.5, 300.0)
+	# Letra del módulo, del lado del pasillo (cuelga del rack, así se cae con él)
+	if letra != "":
+		_placa(raiz, letra, Vector3(-0.54, 3.0, 0.0), -90.0)
 
 	# Parantes gris galvanizado con protector rojo en la base
 	for sx in [-0.46, 0.46]:
@@ -435,7 +449,8 @@ func _estante(centro: Vector3) -> void:
 					mat = mat_madera      # cajón de madera
 				elif r < 0.6:
 					mat = mat_carton_b
-				_caja(raiz, Vector3(0, y + 0.03 + alto / 2.0, zc + ancho / 2.0), Vector3(fondo, alto, ancho), mat)
+				var caja := _caja(raiz, Vector3(0, y + 0.03 + alto / 2.0, zc + ancho / 2.0), Vector3(fondo, alto, ancho), mat)
+				caja.set_meta("carga", true)
 			zc += ancho + 0.1
 
 
@@ -521,11 +536,11 @@ func _utileria() -> void:
 	_cono(Vector3(9.9, 0.0, -14.9))
 	_cono(Vector3(14.2, 0.0, -14.9))
 	# Tacho naranja con bolsa negra
-	_solido(Vector3(8.1, 0.45, -1.3), Vector3(0.5, 0.9, 0.5), mat_naranja)
-	_solido(Vector3(8.1, 0.93, -1.3), Vector3(0.53, 0.1, 0.53), mat_negro)
+	_solido(Vector3(8.1, 0.45, -1.3), Vector3(0.5, 0.9, 0.5), mat_naranja, "caja", 15.0)
+	_solido(Vector3(8.1, 0.93, -1.3), Vector3(0.53, 0.1, 0.53), mat_negro, "caja", 3.0)
 	# Cajón de herramientas rojo y road-case negro con esquineros
-	_solido(Vector3(14.0, 0.45, -1.2), Vector3(1.0, 0.9, 0.55), mat_rojo)
-	_solido(Vector3(9.95, 0.35, -1.2), Vector3(1.0, 0.7, 0.6), mat_negro)
+	_solido(Vector3(14.0, 0.45, -1.2), Vector3(1.0, 0.9, 0.55), mat_rojo, "caja", 80.0)
+	_solido(Vector3(9.95, 0.35, -1.2), Vector3(1.0, 0.7, 0.6), mat_negro, "caja", 40.0)
 	for sx in [-0.5, 0.5]:
 		_caja(self, Vector3(9.95 + sx, 0.35, -1.2), Vector3(0.05, 0.72, 0.62), mat_metal)
 
@@ -574,14 +589,15 @@ func _tambor(pos: Vector3, mat: Material) -> void:
 	cs.shape = sh
 	cs.position.y = 0.44
 	cuerpo.add_child(cs)
+	Destr.marcar(cuerpo, "caja", 2.5, 60.0)
 
 
 func _batea(pos: Vector3, codigo: String) -> void:
 	_caja(self, pos + Vector3(0, 0.03, 0), Vector3(1.8, 0.06, 1.9), mat_amarillo)
 	for sx in [-0.9, 0.9]:
-		_solido(pos + Vector3(sx, 0.12, 0), Vector3(0.06, 0.24, 1.9), mat_amarillo)
+		_solido(pos + Vector3(sx, 0.12, 0), Vector3(0.06, 0.24, 1.9), mat_amarillo, "")
 	for sz in [-0.95, 0.95]:
-		_solido(pos + Vector3(0, 0.12, sz), Vector3(1.8, 0.24, 0.06), mat_amarillo)
+		_solido(pos + Vector3(0, 0.12, sz), Vector3(1.8, 0.24, 0.06), mat_amarillo, "")
 	var k := 0
 	for ix in 2:
 		for iz in 2:
@@ -591,7 +607,7 @@ func _batea(pos: Vector3, codigo: String) -> void:
 
 
 func _armario(pos: Vector3, mat: Material, etiqueta: String) -> void:
-	_solido(pos, Vector3(1.0, 2.0, 0.5), mat)
+	_solido(pos, Vector3(1.0, 2.0, 0.5), mat, "caja", 120.0)
 	_cartel(etiqueta, pos + Vector3(0, 0.6, 0.27), Color(0.95, 0.95, 0.95), 32)
 
 
@@ -605,6 +621,7 @@ func _palet(pos: Vector3, giro: float, capas: int, tipo := 0) -> void:
 	p.rotation_degrees.y = giro
 	p.add_to_group("palets")
 	add_child(p)
+	Destr.marcar(p, "palet", 3.2, 150.0)
 
 	# Base de madera clara
 	_caja(p, Vector3(0, 0.13, 0), Vector3(1.2, 0.04, 1.0), mat_madera)

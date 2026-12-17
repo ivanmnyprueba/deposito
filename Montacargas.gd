@@ -209,12 +209,18 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 	else:
 		velocity.y -= gravedad * delta
+	var vel_antes := vel
 	move_and_slide()
-	# Si choca contra algo, la velocidad real baja y el montacargas frena (con un golpe)
-	var real := get_real_velocity().dot(adelante)
-	if absf(real) < absf(vel) - 0.4:
-		cabeceo += signf(vel) * 0.05
-	vel = real if absf(real) < absf(vel) else vel
+	# Si choca contra algo destruible o empujable, lo rompe o lo empuja y sigue (con menos velocidad)
+	var conserva := _golpes(vel_antes)
+	if conserva >= 0.0:
+		vel = vel_antes * conserva
+	else:
+		# Si choca contra algo, la velocidad real baja y el montacargas frena (con un golpe)
+		var real := get_real_velocity().dot(adelante)
+		if absf(real) < absf(vel) - 0.4:
+			cabeceo += signf(vel) * 0.05
+		vel = real if absf(real) < absf(vel) else vel
 
 	acel_actual = lerpf(acel_actual, (vel - vel_antes) / maxf(delta, 0.0001), 0.15)
 	_animar_ruedas(delta)
@@ -227,7 +233,7 @@ func _lleva_palet() -> bool:
 	if carro == null:
 		return false
 	for c in carro.get_children():
-		if c is StaticBody3D:
+		if c is PhysicsBody3D:
 			return true
 	return false
 
@@ -273,6 +279,27 @@ func _aplicar_camara() -> void:
 		camara3.current = true
 	else:
 		camara.current = true
+
+
+# Avisa al sistema de destrucción de todo lo que tocamos este cuadro.
+# Devuelve qué fracción de la velocidad se conserva, o -1.0 si no hubo nada que romper/empujar.
+func _golpes(v_antes: float) -> float:
+	if absf(v_antes) < 0.8:
+		return -1.0
+	var d := get_parent().get_node_or_null("Destruccion")
+	if d == null:
+		return -1.0
+	var vv := -global_transform.basis.z * v_antes
+	var mejor := -1.0
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		var obj := c.get_collider() as Node
+		if obj == null:
+			continue
+		var k: float = d.golpe(obj, vv, c.get_position())
+		if k >= 0.0:
+			mejor = k if mejor < 0.0 else minf(mejor, k)
+	return mejor
 
 
 func _cerca() -> bool:

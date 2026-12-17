@@ -13,6 +13,7 @@ extends Node3D
 #     |                          pared de la oficina (fachada)
 #     +--------+  oficina (se entra por la puerta de la fachada)
 
+const Destr := preload("res://Destruccion.gd")
 const X_PUERTA := -8.4        # centro de la puerta de entrada
 const X_VENTANA := -9.9       # centro de la ventana
 const Z_FACHADA := -11.1      # eje de la pared norte de la oficina
@@ -121,7 +122,7 @@ func _caja(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> MeshInst
 
 
 # Caja visual con colisión
-func _solido(pos: Vector3, tam: Vector3, mat: Material) -> void:
+func _solido(pos: Vector3, tam: Vector3, mat: Material, tipo := "") -> void:
 	var mi := _caja(self, pos, tam, mat)
 	var cuerpo := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -130,6 +131,8 @@ func _solido(pos: Vector3, tam: Vector3, mat: Material) -> void:
 	cs.shape = bs
 	cuerpo.add_child(cs)
 	mi.add_child(cuerpo)
+	if tipo != "":
+		Destr.marcar(cuerpo, tipo, 2.5, 120.0)
 
 
 func _cilindro(pos: Vector3, radio_sup: float, radio_inf: float, alto: float, mat: Material) -> MeshInstance3D:
@@ -238,12 +241,6 @@ func _tramo_cerco(a: Vector2, b: Vector2) -> void:
 
 # ---------- Fachada de la oficina ----------
 
-# Paneles gris azulado que cubren la cara exterior de la pared norte de la oficina,
-# dejando libres el hueco de la puerta y el de la ventana.
-func _panel(x0: float, x1: float, y0: float, y1: float) -> void:
-	_caja(self, Vector3((x0 + x1) / 2.0, (y0 + y1) / 2.0, Z_FACHADA + 0.115), Vector3(x1 - x0, y1 - y0, 0.03), mat_fachada)
-
-
 func _marco(x0: float, x1: float, y0: float, y1: float, con_base := true) -> void:
 	var g := 0.06
 	var z := Z_FACHADA + 0.13
@@ -259,13 +256,6 @@ func _marco(x0: float, x1: float, y0: float, y1: float, con_base := true) -> voi
 func _fachada() -> void:
 	var h := H_OFICINA
 	var zf := Z_FACHADA + 0.13
-	# Paneles (ventana: x -10.5 a -9.3, y 0.9 a 2.0 | puerta: x -8.9 a -7.9, hasta y 2.2)
-	_panel(-10.9, -10.5, 0.0, h)
-	_panel(-10.5, -9.3, 0.0, 0.9)
-	_panel(-10.5, -9.3, 2.0, h)
-	_panel(-9.3, -8.9, 0.0, h)
-	_panel(-8.9, -7.9, 2.2, h)
-	_panel(-7.9, -7.4, 0.0, h)
 	# Marcos de aluminio
 	_marco(-10.5, -9.3, 0.9, 2.0)
 	_caja(self, Vector3(X_VENTANA, 1.45, zf), Vector3(0.04, 1.1, 0.05), mat_marco)       # travesaño
@@ -343,11 +333,12 @@ func _objetos() -> void:
 		cs.shape = bs
 		cs.position.y = 0.6
 		pila.add_child(cs)
+		Destr.marcar(pila, "caja", 2.8, 150.0)
 		for i in 8:
 			var m := mat_madera if i % 2 == 0 else mat_madera_osc
 			_caja(pila, Vector3(0, 0.075 + 0.15 * i, 0), Vector3(1.2, 0.14, 1.0), m)
 	# Cajón de madera con frente de chapa
-	_solido(Vector3(-12.6, 0.4, -7.0), Vector3(1.2, 0.8, 0.8), mat_madera)
+	_solido(Vector3(-12.6, 0.4, -7.0), Vector3(1.2, 0.8, 0.8), mat_madera, "caja")
 	_caja(self, Vector3(-12.6, 0.4, -6.59), Vector3(1.0, 0.6, 0.02), mat_alambre)
 	# Conos
 	_cono(Vector3(-9.6, 0.0, -7.0))
