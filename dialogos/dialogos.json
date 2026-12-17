@@ -9,23 +9,6 @@
 		"Las conversaciones que empiezan con _ se ignoran (como esta)."
 	],
 
-	"inicio": [
-		{"quien": "Supervisor (radio)", "texto": "Rebelese, ¿me copiás? Habla Morales, del turno tarde."},
-		{"quien": "Supervisor (radio)", "texto": "Te quedás solo con el operario hasta las seis. Pedidos por el portón 2, descargas por el portón 1."},
-		{"quien": "Supervisor (radio)", "texto": "Y ojo con la ubicación A-14-03. El sistema dice 48 y hay 46. Mañana me lo explicás.",
-		 "opciones": [
-			{"texto": "Copiado, jefe.", "ir": "inicio_ok"},
-			{"texto": "¿Y quién contó por última vez?", "ir": "inicio_pregunta"}
-		 ]}
-	],
-	"inicio_ok": [
-		{"quien": "Supervisor (radio)", "texto": "Bien. Si escuchás algo raro en el pasillo 3, no es nada. Cambio y fuera.", "marcar": "intro_hecha"}
-	],
-	"inicio_pregunta": [
-		{"quien": "Supervisor (radio)", "texto": "...El del turno noche anterior. Renunció el martes."},
-		{"quien": "Supervisor (radio)", "texto": "No dejó nota. Cambio y fuera.", "marcar": "intro_hecha"}
-	],
-
 	"operario": [
 		{"quien": "Operario", "si_no": "hablo_operario", "texto": "...", "marcar": "hablo_operario"},
 		{"quien": "Operario", "si_no": "hablo_operario2", "texto": "Vos sos el nuevo. Yo estoy contando las cajas de los pasillos.", "marcar": "hablo_operario2",
@@ -60,13 +43,7 @@
 		{"quien": "Sistema", "si_no": "primer_camion", "texto": "Llegó un camión al portón 1. Abrí el portón con la botonera (Q) y bajá los palets a RECEPCIÓN.", "marcar": "primer_camion"}
 	],
 
-	"atardecer": [
-		{"quien": "Radio", "texto": "Se está haciendo de noche. Los camioneros se ponen nerviosos cuando oscurece."}
-	],
 	"anochecer": [
 		{"quien": "Tu cabeza", "texto": "Medianoche. El depósito hace ruidos que de día no hace."}
-	],
-	"amanecer": [
-		{"quien": "Supervisor (radio)", "texto": "Son las seis. Sobreviviste al turno. ¿Cuánto da A-14-03?"}
 	]
 }

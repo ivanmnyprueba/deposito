@@ -120,7 +120,6 @@ func _ready() -> void:
 	paleteras.append(_crear_paletera(Vector3(10.05, 0.0, -4.4), 0.0, "2"))
 	listo = true
 	_toast("Turno noche: atento a los pedidos y a los camiones", Color(0.95, 0.94, 0.84))
-	get_tree().create_timer(2.5).timeout.connect(_dialogo.bind("inicio", null))
 
 
 # ======================================================================

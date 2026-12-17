@@ -129,6 +129,6 @@ func _avisos() -> void:
 	for a in [["atardecer", 19.5], ["anochecer", 0.0], ["amanecer", 6.0]]:
 		var id: String = a[0]
 		var h: float = a[1]
-		if not avisos_hechos.has(id) and hora >= h and hora < h + 0.25:
+		if dlg.existe(id) and not avisos_hechos.has(id) and hora >= h and hora < h + 0.25:
 			avisos_hechos[id] = true
 			dlg.iniciar(id)
