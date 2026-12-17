@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://c281k8fs0fb31"]
 
 [ext_resource type="Script" uid="uid://cecoey6vdtur8" path="res://main.gd" id="1"]
-[ext_resource type="Script" uid="uid://b1ny8cvbvpg5p" path="res://montacargas.gd" id="2"]
-[ext_resource type="Script" uid="uid://dcip7o7yo8ys5" path="res://ampliacion.gd" id="3"]
+[ext_resource type="Script" uid="uid://b1ny8cvbvpg5p" path="res://Montacargas.gd" id="2"]
+[ext_resource type="Script" uid="uid://dcip7o7yo8ys5" path="res://Ampliacion.gd" id="3"]
 [ext_resource type="PackedScene" uid="uid://d248l1rqt3k1o" path="res://character/Untitled.glb" id="4_1bvp3"]
 
 [node name="Main" type="Node3D" unique_id=1898310302]
