@@ -9,7 +9,7 @@ extends Node
 # portones, rampas, marcadores) no se toca.
 
 const CELDA := 8.0
-const SOMBRAS_CERCANAS := 3
+const SOMBRAS_CERCANAS := 4
 
 var main: Node3D
 var excluir := {}          # nodos que se mueven o cambian (y todo lo que cuelga de ellos)
@@ -30,16 +30,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 	_juntar_mallas()
 	_preparar_luces()
+	await _precalentar()
 	listo = true
-
-
-func _process(delta: float) -> void:
-	if not listo:
-		return
-	t_luces -= delta
-	if t_luces <= 0.0:
-		t_luces = 0.4
-		_sombras_cercanas()
 
 
 # ---------- Mallas ----------
@@ -187,17 +179,75 @@ func _preparar_luces() -> void:
 		l.distance_fade_shadow = 14.0
 		l.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 		if l.shadow_enabled:
-			l.set_meta("sombra", true)
 			luces.append(l)
-	_sombras_cercanas()
+	_sombras_fijas()
 
 
-func _sombras_cercanas() -> void:
-	var cam := get_viewport().get_camera_3d()
-	if cam == null or luces.is_empty():
-		return
-	var p := cam.global_position
+# Sombras fijas (prenderlas y apagarlas mientras caminás daba tirones):
+# solo las luces más cercanas a los pasillos de los racks.
+func _sombras_fijas() -> void:
+	var centro := Vector3(10.0, 3.0, -11.0)
 	var orden := luces.duplicate()
-	orden.sort_custom(func(a, b): return a.global_position.distance_squared_to(p) < b.global_position.distance_squared_to(p))
+	orden.sort_custom(func(a, b): return a.global_position.distance_squared_to(centro) < b.global_position.distance_squared_to(centro))
 	for i in orden.size():
 		(orden[i] as OmniLight3D).shadow_enabled = i < SOMBRAS_CERCANAS
+
+
+# Compila de entrada todos los materiales (y un camión con su chofer) detrás
+# de una pantalla de carga, así no se traba la primera vez que aparecen.
+func _precalentar() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var tapa := CanvasLayer.new()
+	tapa.layer = 120
+	var negro := ColorRect.new()
+	negro.color = Color(0, 0, 0, 1)
+	negro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tapa.add_child(negro)
+	var l := Label.new()
+	l.text = "Preparando el turno..."
+	l.set_anchors_preset(Control.PRESET_CENTER)
+	l.add_theme_font_size_override("font_size", 26)
+	negro.add_child(l)
+	add_child(tapa)
+	var mats := {}
+	for n in main.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.material_override:
+			mats[mi.material_override] = true
+	var tareas := main.get_node_or_null("Tareas")
+	if tareas:
+		for prop in tareas.get_property_list():
+			var v = tareas.get(prop["name"])
+			if v is Material:
+				mats[v] = true
+	var raiz := Node3D.new()
+	cam.add_child(raiz)
+	raiz.position = Vector3(0, 0, -2.0)
+	var i := 0
+	for m in mats:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.05, 0.05, 0.05)
+		mi.mesh = bm
+		mi.material_override = m
+		mi.position = Vector3((i % 20) * 0.06 - 0.6, (i / 20) * 0.06 - 0.3, 0)
+		raiz.add_child(mi)
+		i += 1
+	if tareas and tareas.has_method("_crear_camion"):
+		var camion: Node3D = tareas._crear_camion()
+		camion.scale = Vector3.ONE * 0.08
+		camion.position = Vector3(0.4, -0.2, -0.3)
+		for b in camion.find_children("*", "CollisionObject3D", true, false):
+			b.collision_layer = 0
+			b.collision_mask = 0
+		var ch = camion.get_meta("chofer")
+		if ch:
+			ch.visible = true
+		raiz.add_child(camion)
+	for _k in 4:
+		await get_tree().process_frame
+	raiz.queue_free()
+	await get_tree().process_frame
+	tapa.queue_free()

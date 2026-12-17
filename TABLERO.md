@@ -16,6 +16,11 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-17 Hark (rama `hark/pedidos-recepcion`): estiba vista desde arriba
+  mientras armás el pedido (`Estiba.gd`, física de apoyo, riesgo, HEAVY,
+  sacar cajas), cajas que se caen al doblar/frenar, recepción con remito
+  (contar/revisar y firmar), interacción por mirada, menos tirones
+  (sombras fijas + precarga de materiales). Envolvedora = solo film.
 - 2026-12-17 Hark: rendimiento (`Optimizador.gd`, sombras en 3 luces cercanas).
 - 2026-12-17 Hark: pedidos con ubicaciones señalizadas, picking a 3 m con
   animación, rampas automáticas, portón del cerco al patio de camiones.
