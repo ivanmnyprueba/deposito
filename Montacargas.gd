@@ -1,13 +1,28 @@
 extends CharacterBody3D
-# Montacargas Hangcha (naranja). E = subir/bajar, WASD = manejar,
-# R / F = subir y bajar las horquillas. Se arma todo por código.
+# Montacargas Hangcha (naranja). E = subir/bajar.
+# Manejo estilo Halo: el MOUSE apunta y el montacargas dobla solo hacia donde
+# mirás. W acelera, S frena (y si ya está parado, va marcha atrás).
+# Es pesado: tarda en tomar velocidad y en frenar, pero llega a la misma
+# velocidad máxima. Dirección en las ruedas TRASERAS como un autoelevador de
+# verdad (gira sobre el eje delantero y la cola abre). Shift = modo precisión
+# (lento y fino), Espacio = freno fuerte, R / F = subir y bajar horquillas.
 
-const VEL_MAX := 5.0
-const VEL_ATRAS := 3.0
-const ACEL := 4.0
-const FRENADO := 6.0
-const GIRO := 1.3
+const VEL_MAX := 5.0          # igual que antes: no corre menos
+const VEL_ATRAS := 2.6
+const ACEL := 1.9             # pesado: tarda en arrancar (con palet, menos)
+const FRENO := 4.2            # S mientras avanza
+const FRENO_MANO := 7.5       # Espacio
+const RODADO := 1.0           # suelta el acelerador y sigue rodando un poco
+const VEL_PRECISION := 1.1    # tope con Shift
+const EJES := 1.25            # distancia entre eje delantero y trasero
+const EJE_DEL := -0.25        # z del eje delantero (pivote al doblar)
+const DIR_MAX := deg_to_rad(62.0)      # ángulo máx. de las ruedas traseras, parado/lento
+const DIR_MAX_RAPIDO := deg_to_rad(16.0) # a toda velocidad dobla menos (más estable)
+const DIR_VEL := 1.9          # qué tan rápido gira el volante (rad/s en la rueda)
+const GANANCIA := 1.7         # cuánto dobla según el ángulo entre la vista y la trompa
+const SENS_MOUSE := 0.0022
 const ALTURA_MAX := 2.2
+const HIDRAULICA := 0.75      # m/s de las horquillas
 
 var gravedad: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var jugador: CharacterBody3D
@@ -17,6 +32,28 @@ var aviso: Label
 var conduciendo := false
 var vel := 0.0
 var altura := 0.0
+var vel_horq := 0.0
+var direccion := 0.0          # ángulo actual de las ruedas traseras (rad)
+var mira_yaw := 0.0           # hacia dónde mirás, relativo a la trompa
+var mira_pitch := 0.0
+var cabeceo := 0.0            # la cabina se va para adelante al frenar
+var rolido := 0.0
+var t_vib := 0.0
+var acel_actual := 0.0
+
+var ruedas_tras: Array[Node3D] = []
+var ruedas_giro: Array[Node3D] = []
+var volante: Node3D
+var cam_base := Vector3(0, 1.55, 0.5)
+
+# Sonido del motor y la alarma de retroceso (se generan por código)
+var audio: AudioStreamPlayer
+var audio_pb: AudioStreamGeneratorPlayback
+var fase_motor := 0.0
+var fase_motor2 := 0.0
+var fase_bip := 0.0
+var t_bip := 0.0
+var rpm := 0.0
 
 var mat_naranja: StandardMaterial3D
 var mat_gris: StandardMaterial3D
@@ -29,22 +66,28 @@ func _ready() -> void:
 	rotation_degrees.y = 12.0
 	_armar()
 	_crear_aviso()
+	_crear_audio()
 	# Esperamos un cuadro para que main.gd ya haya creado al jugador
 	await get_tree().process_frame
 	jugador = get_parent().get("jugador")
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_llenar_audio()
 	if aviso == null or jugador == null:
 		return
 	if conduciendo:
 		aviso.visible = true
-		aviso.text = "W/S acelerar | A/D girar | R/F horquillas | E bajarte"
+		var kmh := absf(vel) * 3.6
+		var modo := "  PRECISIÓN" if Input.is_physical_key_pressed(KEY_SHIFT) else ""
+		aviso.text = "%d km/h  ·  horquillas %.2f m%s\nMouse dirige | W acelera | S frena/atrás | Shift precisión | Espacio freno | R/F horquillas | E bajarte" % [roundi(kmh), altura, modo]
 	elif _cerca():
 		aviso.visible = true
 		aviso.text = "[E] subir al montacargas"
 	else:
 		aviso.visible = false
+	if conduciendo:
+		_mover_camara(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -66,54 +109,139 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		camara.rotation.y = clampf(camara.rotation.y - event.relative.x * 0.0025, deg_to_rad(-100.0), deg_to_rad(100.0))
-		camara.rotation.x = clampf(camara.rotation.x - event.relative.y * 0.0025, deg_to_rad(-60.0), deg_to_rad(60.0))
+		var s := SENS_MOUSE * (0.55 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0)
+		mira_yaw = clampf(mira_yaw - event.relative.x * s, deg_to_rad(-165.0), deg_to_rad(165.0))
+		mira_pitch = clampf(mira_pitch - event.relative.y * s, deg_to_rad(-60.0), deg_to_rad(50.0))
 
 
 func _physics_process(delta: float) -> void:
+	var cargado := _lleva_palet()
+	var vel_antes := vel
+	var giro_yaw := 0.0
 	if conduciendo:
 		var gas := 0.0
 		if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 			gas += 1.0
 		if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 			gas -= 1.0
-		var giro := 0.0
-		if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
-			giro += 1.0
-		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
-			giro -= 1.0
+		var precision := Input.is_physical_key_pressed(KEY_SHIFT)
+		var freno_mano := Input.is_physical_key_pressed(KEY_SPACE)
+		var tope_ad := VEL_PRECISION if precision else VEL_MAX
+		var tope_at := minf(VEL_PRECISION, VEL_ATRAS) if precision else VEL_ATRAS
+		var acel := ACEL * (0.72 if cargado else 1.0)
 
-		if gas != 0.0:
-			var meta := VEL_MAX if gas > 0.0 else -VEL_ATRAS
-			vel = move_toward(vel, meta, ACEL * delta)
+		if freno_mano:
+			vel = move_toward(vel, 0.0, FRENO_MANO * delta)
+		elif gas > 0.0:
+			if vel < -0.05:
+				vel = move_toward(vel, 0.0, FRENO * delta)
+			else:
+				# Pierde empuje cerca de la velocidad máxima, como un motor de verdad
+				var empuje := acel * (1.0 - 0.55 * clampf(vel / VEL_MAX, 0.0, 1.0))
+				vel = move_toward(vel, tope_ad, maxf(empuje, 2.5 if vel > tope_ad else 0.0) * delta)
+		elif gas < 0.0:
+			if vel > 0.05:
+				vel = move_toward(vel, 0.0, FRENO * delta)
+			else:
+				vel = move_toward(vel, -tope_at, acel * 0.8 * delta)
 		else:
-			vel = move_toward(vel, 0.0, FRENADO * delta)
-		# Gira solo si se está moviendo (como un vehículo de verdad)
-		rotate_y(giro * GIRO * delta * clampf(vel / 2.5, -1.0, 1.0))
+			vel = move_toward(vel, 0.0, RODADO * (1.3 if cargado else 1.0) * delta)
 
-		# Horquillas
+		# Dirección con el mouse: las ruedas traseras buscan que la trompa
+		# (o la cola, si vas marcha atrás mirando para atrás) apunte a la vista.
+		var rel := mira_yaw
+		var atras := vel < -0.05 or (gas < 0.0 and vel <= 0.05)
+		var objetivo := 0.0
+		if atras:
+			if absf(rel) > PI / 2.0:
+				rel = wrapf(rel - PI, -PI, PI)
+			objetivo = -rel * GANANCIA
+		else:
+			objetivo = rel * GANANCIA
+		var lim := lerpf(DIR_MAX, DIR_MAX_RAPIDO, clampf(absf(vel) / VEL_MAX, 0.0, 1.0))
+		if precision:
+			lim = minf(lim, DIR_MAX * 0.8)
+		objetivo = clampf(objetivo, -lim, lim)
+		direccion = move_toward(direccion, objetivo, DIR_VEL * (0.6 if precision else 1.0) * delta)
+
+		# Horquillas con hidráulica (arranca y para suave)
+		var meta_h := 0.0
 		if Input.is_physical_key_pressed(KEY_R):
-			altura += 0.8 * delta
-		if Input.is_physical_key_pressed(KEY_F):
-			altura -= 0.8 * delta
-		altura = clampf(altura, 0.0, ALTURA_MAX)
+			meta_h = HIDRAULICA
+		elif Input.is_physical_key_pressed(KEY_F):
+			meta_h = -HIDRAULICA * 1.25
+		if precision:
+			meta_h *= 0.4
+		if cargado and meta_h > 0.0:
+			meta_h *= 0.8
+		vel_horq = move_toward(vel_horq, meta_h, 2.5 * delta)
+		altura = clampf(altura + vel_horq * delta, 0.0, ALTURA_MAX)
+		if altura <= 0.0 or altura >= ALTURA_MAX:
+			vel_horq = 0.0
 		carro.position.y = altura
 	else:
-		vel = move_toward(vel, 0.0, FRENADO * delta)
+		vel = move_toward(vel, 0.0, FRENO * delta)
+		direccion = move_toward(direccion, 0.0, DIR_VEL * delta)
+
+	# Modelo de bicicleta con dirección trasera: gira alrededor del eje delantero
+	giro_yaw = vel * tan(direccion) / EJES * delta
+	var pivote := global_transform * Vector3(0.0, 0.0, EJE_DEL)
+	var desde_pivote := global_position - pivote
+	var corrimiento := desde_pivote.rotated(Vector3.UP, giro_yaw) - desde_pivote
+	rotate_y(giro_yaw)
+	# La vista queda clavada donde la dejaste: el montacargas gira debajo
+	mira_yaw = clampf(mira_yaw - giro_yaw, deg_to_rad(-165.0), deg_to_rad(165.0))
 
 	var adelante := -global_transform.basis.z
-	velocity.x = adelante.x * vel
-	velocity.z = adelante.z * vel
+	velocity.x = adelante.x * vel + corrimiento.x / delta
+	velocity.z = adelante.z * vel + corrimiento.z / delta
 	if is_on_floor():
 		velocity.y = 0.0
 	else:
 		velocity.y -= gravedad * delta
 	move_and_slide()
-	# Si choca contra algo, la velocidad real baja y el montacargas frena
-	vel = get_real_velocity().dot(adelante)
+	# Si choca contra algo, la velocidad real baja y el montacargas frena (con un golpe)
+	var real := get_real_velocity().dot(adelante)
+	if absf(real) < absf(vel) - 0.4:
+		cabeceo += signf(vel) * 0.05
+	vel = real if absf(real) < absf(vel) else vel
+
+	acel_actual = lerpf(acel_actual, (vel - vel_antes) / maxf(delta, 0.0001), 0.15)
+	_animar_ruedas(delta)
 
 	if conduciendo and jugador:
 		jugador.global_position = global_position + Vector3(0.0, 0.05, 0.0)
+
+
+func _lleva_palet() -> bool:
+	if carro == null:
+		return false
+	for c in carro.get_children():
+		if c is StaticBody3D:
+			return true
+	return false
+
+
+func _animar_ruedas(delta: float) -> void:
+	for r in ruedas_tras:
+		r.rotation.y = -direccion
+	for r in ruedas_giro:
+		r.rotation.x -= vel * delta / 0.3
+	if volante:
+		volante.rotation.y = direccion * 3.0
+
+
+# Cabina: se inclina al frenar/acelerar, se ladea en las curvas y vibra el motor
+func _mover_camara(delta: float) -> void:
+	var meta_cab := clampf(-acel_actual * 0.012, -0.06, 0.06)
+	cabeceo = lerpf(cabeceo, meta_cab, 4.0 * delta)
+	var yaw_rate := vel * tan(direccion) / EJES
+	rolido = lerpf(rolido, clampf(-yaw_rate * absf(vel) * 0.012, -0.05, 0.05), 4.0 * delta)
+	t_vib += delta
+	var vib := 0.0025 + 0.004 * clampf(absf(vel) / VEL_MAX, 0.0, 1.0)
+	camara.position = cam_base + Vector3(sin(t_vib * 53.0) * vib * 0.5, sin(t_vib * 71.0) * vib, 0.0)
+	camara.rotation = Vector3(mira_pitch + cabeceo, mira_yaw, rolido)
+	camara.fov = lerpf(camara.fov, 75.0 + absf(vel) * 1.2, 3.0 * delta)
 
 
 func _cerca() -> bool:
@@ -125,13 +253,23 @@ func _subir() -> void:
 	jugador.process_mode = Node.PROCESS_MODE_DISABLED
 	jugador.collision_layer = 0
 	jugador.collision_mask = 0
+	mira_yaw = 0.0
+	mira_pitch = 0.0
 	camara.rotation = Vector3.ZERO
 	camara.current = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if audio and not audio.playing:
+		audio.play()
+		audio_pb = audio.get_stream_playback() as AudioStreamGeneratorPlayback
 
 
 func _bajar() -> void:
 	conduciendo = false
 	vel = 0.0
+	vel_horq = 0.0
+	if audio:
+		audio.stop()
+		audio_pb = null
 	# Te baja por el costado que queda más cerca del centro del pasillo
 	var lado := global_transform.basis.x * 1.4
 	var a := global_position + lado
@@ -145,6 +283,48 @@ func _bajar() -> void:
 	var cam = jugador.get("camara")
 	if cam:
 		cam.current = true
+
+
+# ---------- Sonido ----------
+
+func _crear_audio() -> void:
+	audio = AudioStreamPlayer.new()
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = 22050.0
+	gen.buffer_length = 0.12
+	audio.stream = gen
+	audio.volume_db = -9.0
+	# En la web el modo "sample" no reproduce sonido generado: forzamos stream
+	audio.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+	add_child(audio)
+
+
+func _llenar_audio() -> void:
+	if audio_pb == null:
+		return
+	var n := audio_pb.get_frames_available()
+	if n <= 0:
+		return
+	var sr := 22050.0
+	var carga := clampf(absf(acel_actual) / 2.0, 0.0, 1.0)
+	var meta_rpm := 0.15 + 0.6 * absf(vel) / VEL_MAX + 0.25 * carga + (0.15 if absf(vel_horq) > 0.05 else 0.0)
+	rpm = lerpf(rpm, meta_rpm, 0.08)
+	var f := 34.0 + rpm * 70.0
+	var amp := 0.10 + 0.10 * rpm
+	var bip := vel < -0.05
+	for i in n:
+		fase_motor = fmod(fase_motor + f / sr, 1.0)
+		fase_motor2 = fmod(fase_motor2 + f * 2.01 / sr, 1.0)
+		var m := sin(fase_motor * TAU) * 0.6 + sin(fase_motor2 * TAU) * 0.25 + (randf() - 0.5) * 0.12
+		m *= amp
+		if bip:
+			t_bip += 1.0 / sr
+			if fmod(t_bip, 0.9) < 0.45:
+				fase_bip = fmod(fase_bip + 1100.0 / sr, 1.0)
+				m += (0.07 if fase_bip < 0.5 else -0.07)
+		else:
+			t_bip = 0.0
+		audio_pb.push_frame(Vector2(m, m))
 
 
 # ---------- Armado del modelo ----------
@@ -166,7 +346,29 @@ func _caja(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> void:
 	padre.add_child(mi)
 
 
-func _cilindro(pos: Vector3, radio: float, alto: float, mat: Material, rot: Vector3) -> void:
+func _rueda(padre: Node3D, radio: float) -> Node3D:
+	var eje := Node3D.new()
+	padre.add_child(eje)
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radio
+	cm.bottom_radius = radio
+	cm.height = 0.22
+	mi.mesh = cm
+	mi.material_override = mat_negro
+	mi.rotation_degrees = Vector3(0, 0, 90)
+	eje.add_child(mi)
+	# Llanta clara para que se vea girar
+	var ll := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.23, radio * 1.1, 0.08)
+	ll.mesh = bm
+	ll.material_override = mat_acero
+	eje.add_child(ll)
+	return eje
+
+
+func _cilindro(pos: Vector3, radio: float, alto: float, mat: Material, rot: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = radio
@@ -177,6 +379,7 @@ func _cilindro(pos: Vector3, radio: float, alto: float, mat: Material, rot: Vect
 	mi.position = pos
 	mi.rotation_degrees = rot
 	add_child(mi)
+	return mi
 
 
 func _cartel(texto: String, pos: Vector3, giro: float, color: Color) -> void:
@@ -211,7 +414,12 @@ func _armar() -> void:
 	_caja(self, Vector3(0, 0.96, 0.5), Vector3(0.5, 0.12, 0.5), mat_negro)      # asiento
 	_caja(self, Vector3(0, 1.3, 0.78), Vector3(0.5, 0.55, 0.08), mat_negro)     # respaldo
 	_caja(self, Vector3(0, 1.1, -0.1), Vector3(0.05, 0.4, 0.05), mat_gris)      # columna del volante
-	_cilindro(Vector3(0, 1.32, -0.1), 0.14, 0.03, mat_negro, Vector3(-30, 0, 0)) # volante
+	var aro := _cilindro(Vector3(0, 1.32, -0.1), 0.14, 0.03, mat_negro, Vector3(-30, 0, 0)) # volante
+	volante = Node3D.new()
+	volante.position.y = 0.02
+	aro.add_child(volante)
+	_caja(volante, Vector3.ZERO, Vector3(0.26, 0.03, 0.035), mat_gris)   # rayo, para ver cómo gira
+	_caja(volante, Vector3(0.11, 0.03, 0), Vector3(0.03, 0.05, 0.03), mat_naranja)   # perilla
 
 	# Techo de protección
 	for sx in [-0.5, 0.5]:
@@ -220,9 +428,17 @@ func _armar() -> void:
 	_caja(self, Vector3(0, 2.1, 0.225), Vector3(1.2, 0.05, 1.6), mat_gris)
 
 	# Ruedas
+	# Delanteras fijas (tracción), traseras doblan (dirección)
 	for sx in [-1.0, 1.0]:
-		_cilindro(Vector3(sx * 0.52, 0.32, -0.25), 0.32, 0.22, mat_negro, Vector3(0, 0, 90))
-		_cilindro(Vector3(sx * 0.52, 0.26, 1.0), 0.26, 0.22, mat_negro, Vector3(0, 0, 90))
+		var rd := Node3D.new()
+		rd.position = Vector3(sx * 0.52, 0.32, -0.25)
+		add_child(rd)
+		ruedas_giro.append(_rueda(rd, 0.32))
+		var tras := Node3D.new()
+		tras.position = Vector3(sx * 0.48, 0.26, 1.0)
+		add_child(tras)
+		ruedas_tras.append(tras)
+		ruedas_giro.append(_rueda(tras, 0.26))
 
 	# Mástil
 	for sx in [-0.32, 0.32]:
@@ -249,7 +465,7 @@ func _armar() -> void:
 
 	# Cámara del conductor (se activa al subir)
 	camara = Camera3D.new()
-	camara.position = Vector3(0, 1.55, 0.5)
+	camara.position = cam_base
 	camara.fov = 75.0
 	add_child(camara)
 

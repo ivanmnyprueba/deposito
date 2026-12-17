@@ -9,7 +9,7 @@ extends Node3D
 #      botonera de los portones, hablar con el camionero
 #
 # PEDIDO (expedición): agarrás una paletera, sacás un palet vacío, recorrés
-# las ubicaciones del pedido (R1 = rack de x 8, R2 = rack de x 13, letra del
+# las ubicaciones del pedido (R1 = rack de x 9, R2 = rack de x 15, letra del
 # módulo) tomando las cajas, vas a la ENVOLVEDORA (armado tipo Tetris + film)
 # y lo cargás en el camión del PORTÓN 2.
 # DESCARGA: llega un camión al PORTÓN 1. Abrís el portón y bajás los palets
@@ -22,14 +22,14 @@ const ANCHO_PORTON := 3.0
 const ALTO_PORTON := 3.2
 const PORTONES := [
 	{"x": 0.0, "nombre": "PORTÓN 1", "uso": "RECEPCIÓN"},
-	{"x": 10.5, "nombre": "PORTÓN 2", "uso": "EXPEDICIÓN"},
+	{"x": 12.0, "nombre": "PORTÓN 2", "uso": "EXPEDICIÓN"},
 ]
 const Z_CAMION := 1.2                         # donde queda la cola del camión estacionado
 const ZONA_REC := Rect2(1.9, -2.5, 4.7, 2.3)  # x, z (mínimos) y tamaño
-const ENVOLVEDORA := Vector3(11.4, 0.0, -3.2)
+const ENVOLVEDORA := Vector3(13.4, 0.0, -3.2)
 const VACIOS := Vector3(-2.75, 0.0, -1.0)
 const LETRAS_Z := {"A": -3.0, "B": -5.6, "C": -8.2, "D": -10.8, "E": -16.0, "F": -18.6, "G": -21.2}
-const RACK_X := {"R1": 7.5, "R2": 12.5}       # cara oeste de cada rack
+const RACK_X := {"R1": 8.5, "R2": 14.5}       # cara oeste de cada rack
 const LIMITE_PEDIDO := 360.0
 const LIMITE_DESCARGA := 300.0
 
@@ -117,7 +117,7 @@ func _ready() -> void:
 	_crear_vacios()
 	_crear_recepcion()
 	paleteras.append(_crear_paletera(Vector3(-2.0, 0.0, -3.1), 0.0, "1"))
-	paleteras.append(_crear_paletera(Vector3(9.05, 0.0, -4.4), 0.0, "2"))
+	paleteras.append(_crear_paletera(Vector3(10.05, 0.0, -4.4), 0.0, "2"))
 	listo = true
 	_toast("Turno noche: atento a los pedidos y a los camiones", Color(0.95, 0.94, 0.84))
 
@@ -795,15 +795,15 @@ func _mover_utileria() -> void:
 		return
 	for c in amp.get_children():
 		if c is MeshInstance3D and absf(c.position.z + 1.2) < 0.05:
-			if c.position.x > 8.3 and c.position.x < 9.6:
+			if c.position.x > 9.3 and c.position.x < 10.6:
 				c.position.x -= 0.55
-			elif absf(c.position.x - 12.0) < 0.05:
+			elif absf(c.position.x - 14.0) < 0.05:
 				c.position.x += 0.95
 
 
 func _patio() -> void:
 	# Losa del patio de maniobras
-	_csg(self, Vector3(5.65, -0.1, 13.1), Vector3(18.7, 0.2, 25.8), m_hormigon)
+	_csg(self, Vector3(6.65, -0.1, 13.1), Vector3(20.7, 0.2, 25.8), m_hormigon)
 	# Guías amarillas para estacionar
 	for p in PORTONES:
 		for sx in [-1.75, 1.75]:
@@ -811,17 +811,17 @@ func _patio() -> void:
 	# Juntas
 	var z := 4.0
 	while z < 26.0:
-		_caja(self, Vector3(5.65, 0.003, z), Vector3(18.7, 0.006, 0.04), m_gris)
+		_caja(self, Vector3(6.65, 0.003, z), Vector3(20.7, 0.006, 0.04), m_gris)
 		z += 4.0
 	# Cerco (pared invisible + postes)
-	_pared_invisible(Vector3(15.0, 1.5, 13.1), Vector3(0.2, 3.0, 25.8))
-	_pared_invisible(Vector3(5.65, 1.5, 26.0), Vector3(18.7, 3.0, 0.2))
+	_pared_invisible(Vector3(17.0, 1.5, 13.1), Vector3(0.2, 3.0, 25.8))
+	_pared_invisible(Vector3(6.65, 1.5, 26.0), Vector3(20.7, 3.0, 0.2))
 	_pared_invisible(Vector3(-3.7, 1.5, 18.0), Vector3(0.2, 3.0, 16.0))
 	for i in 10:
-		_caja(self, Vector3(15.0, 1.0, 1.0 + 2.8 * i), Vector3(0.06, 2.0, 0.06), m_metal)
-		_caja(self, Vector3(-3.7 + 2.0 * i, 1.0, 26.0), Vector3(0.06, 2.0, 0.06), m_metal)
-	_caja(self, Vector3(15.0, 1.9, 13.1), Vector3(0.03, 0.03, 25.8), m_metal)
-	_caja(self, Vector3(5.65, 1.9, 26.0), Vector3(18.7, 0.03, 0.03), m_metal)
+		_caja(self, Vector3(17.0, 1.0, 1.0 + 2.8 * i), Vector3(0.06, 2.0, 0.06), m_metal)
+		_caja(self, Vector3(-3.7 + 2.3 * i, 1.0, 26.0), Vector3(0.06, 2.0, 0.06), m_metal)
+	_caja(self, Vector3(17.0, 1.9, 13.1), Vector3(0.03, 0.03, 25.8), m_metal)
+	_caja(self, Vector3(6.65, 1.9, 26.0), Vector3(20.7, 0.03, 0.03), m_metal)
 	# Columna de luz del patio
 	_caja(self, Vector3(6.0, 2.75, 14.0), Vector3(0.12, 5.5, 0.12), m_metal)
 	var luz := OmniLight3D.new()

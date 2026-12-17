@@ -8,7 +8,7 @@ extends Node3D
 const LARGO := 30.0
 const ALTO := 4.0
 const X0 := 3.5      # hasta acá llegaba el depósito original
-const X1 := 13.7     # nueva pared del fondo (este)
+const X1 := 15.7     # nueva pared del fondo (este); pasillos de ~5 m
 const PUERTA_Z := -13.4   # la senda peatonal termina en la puerta de emergencia
 
 var rng := RandomNumberGenerator.new()
@@ -355,10 +355,10 @@ func _hall() -> void:
 		_caja(self, Vector3(cx, ALTO - 0.28, zz), Vector3(ancho, 0.14, 0.16), mat_cercha)
 		for xx in [X0 + 1.5, cx, X1 - 1.5]:
 			_caja(self, Vector3(xx, ALTO - 0.14, zz), Vector3(0.1, 0.14, 0.12), mat_cercha)
-	for xx in [8.0, 13.0]:
+	for xx in [9.0, 15.0]:
 		_caja(self, Vector3(xx, ALTO - 0.1, -15.0), Vector3(0.1, 0.1, LARGO), mat_cercha)
 	# Claraboyas translúcidas
-	for xx in [8.0, 13.0]:
+	for xx in [9.0, 15.0]:
 		for zz in [-6.0, -16.0, -26.0]:
 			_caja(self, Vector3(xx, ALTO - 0.02, zz), Vector3(1.0, 0.03, 3.0), mat_claraboya)
 
@@ -369,11 +369,11 @@ func _racks() -> void:
 	var k := 0
 	while z > -LARGO + 2.0:
 		if i != 4:   # hueco para la senda peatonal
-			_estante(Vector3(8.0, 0.0, z))
-			_estante(Vector3(13.0, 0.0, z))
+			_estante(Vector3(9.0, 0.0, z))
+			_estante(Vector3(15.0, 0.0, z))
 			# Letra del módulo, del lado del pasillo
-			_placa(char(65 + k), Vector3(7.46, 3.0, z), -90.0)
-			_placa(char(65 + k), Vector3(12.46, 3.0, z), -90.0)
+			_placa(char(65 + k), Vector3(8.46, 3.0, z), -90.0)
+			_placa(char(65 + k), Vector3(14.46, 3.0, z), -90.0)
 			k += 1
 		z -= 2.6
 		i += 1
@@ -441,7 +441,7 @@ func _estante(centro: Vector3) -> void:
 
 func _luces() -> void:
 	# Sin sombras para no hacer lento el juego (podés probar con true)
-	for x in [5.5, 10.5]:
+	for x in [6.0, 12.0]:
 		var z := -2.0
 		while z > -LARGO:
 			_caja(self, Vector3(x, ALTO - 0.05, z), Vector3(0.3, 0.08, 1.4), mat_lampara)
@@ -459,11 +459,11 @@ func _luces() -> void:
 
 # Senda peatonal (cruza los 3 pasillos, en z = -13.4)
 func _senda() -> void:
-	_caja(self, Vector3(5.1, 0.006, PUERTA_Z), Vector3(17.0, 0.012, 2.0), mat_verde)
+	_caja(self, Vector3(6.1, 0.006, PUERTA_Z), Vector3(19.0, 0.012, 2.0), mat_verde)
 	for dz in [-0.95, 0.95]:
-		_caja(self, Vector3(5.1, 0.011, PUERTA_Z + dz), Vector3(17.0, 0.02, 0.1), mat_blanco)
+		_caja(self, Vector3(6.1, 0.011, PUERTA_Z + dz), Vector3(19.0, 0.02, 0.1), mat_blanco)
 	var x := -2.9
-	while x < 13.4:
+	while x < 15.4:
 		_caja(self, Vector3(x, 0.011, PUERTA_Z), Vector3(0.45, 0.02, 1.7), mat_blanco)
 		x += 0.9
 
@@ -471,12 +471,12 @@ func _senda() -> void:
 # Líneas amarillas al pie de los racks y eje central discontinuo
 func _lineas() -> void:
 	var tramos := [[-0.4, -12.3], [-14.5, -29.7]]
-	for x in [3.62, 7.35, 8.65, 12.35]:
+	for x in [3.62, 8.35, 9.65, 14.35]:
 		for t in tramos:
 			var a: float = t[0]
 			var b: float = t[1]
 			_caja(self, Vector3(x, 0.011, (a + b) / 2.0), Vector3(0.1, 0.02, a - b), mat_linea)
-	for x in [5.5, 10.5]:
+	for x in [6.0, 12.0]:
 		var z := -1.0
 		while z > -29.5:
 			if absf(z - PUERTA_Z) > 1.3:
@@ -498,14 +498,14 @@ func _parches() -> void:
 func _carteles() -> void:
 	var rojo := Color(0.80, 0.10, 0.08)
 	var blanco := Color(0.95, 0.95, 0.93)
-	var xs := [0.0, 5.5, 10.5]
+	var xs := [0.0, 6.0, 12.0]
 	for i in 3:
 		_colgante("PASILLO %d" % (i + 1), Vector3(xs[i], 3.3, -3.2), 1.6, Color(0.94, 0.72, 0.29), Color(0.10, 0.08, 0.04), Color(0.30, 0.22, 0.05))
 		_colgante("SENDA PEATONAL", Vector3(xs[i], 3.3, PUERTA_Z), 2.0, Color(0.10, 0.45, 0.22), blanco, Color(0.05, 0.25, 0.12))
-	_colgante("EXPEDICION", Vector3(5.5, 3.3, -8.0), 1.8, blanco, rojo, rojo)
-	_colgante("AREA DE MAIN COMPONENTS", Vector3(10.5, 3.3, -20.0), 3.0, blanco, rojo, rojo)
+	_colgante("EXPEDICION", Vector3(6.0, 3.3, -8.0), 1.8, blanco, rojo, rojo)
+	_colgante("AREA DE MAIN COMPONENTS", Vector3(12.0, 3.3, -20.0), 3.0, blanco, rojo, rojo)
 	_colgante("AREA PARA LUBRICANTES", Vector3(4.5, 3.3, -26.0), 2.8, blanco, rojo, rojo)
-	_colgante("ARMARIOS PARA INFLAMABLES Y CORROSIVOS", Vector3(10.5, 3.3, -28.0), 3.4, blanco, rojo, rojo)
+	_colgante("ARMARIOS PARA INFLAMABLES Y CORROSIVOS", Vector3(12.0, 3.3, -28.0), 3.4, blanco, rojo, rojo)
 
 
 # ---------- Utilería: zorras, conos, tambores, armarios ----------
@@ -513,28 +513,28 @@ func _carteles() -> void:
 func _utileria() -> void:
 	# Zorras manuales naranjas
 	_zorra(Vector3(3.95, 0.0, -4.0), 0.0)
-	_zorra(Vector3(12.1, 0.0, -8.0), 180.0)
-	_zorra(Vector3(7.0, 0.0, -17.5), 15.0)
+	_zorra(Vector3(14.0, 0.0, -8.0), 180.0)
+	_zorra(Vector3(8.05, 0.0, -17.5), 0.0)
 	# Conos
 	_cono(Vector3(3.95, 0.0, -12.0))
-	_cono(Vector3(7.1, 0.0, -12.0))
-	_cono(Vector3(8.9, 0.0, -14.9))
-	_cono(Vector3(12.2, 0.0, -14.9))
+	_cono(Vector3(8.1, 0.0, -12.0))
+	_cono(Vector3(9.9, 0.0, -14.9))
+	_cono(Vector3(14.2, 0.0, -14.9))
 	# Tacho naranja con bolsa negra
-	_solido(Vector3(7.1, 0.45, -1.3), Vector3(0.5, 0.9, 0.5), mat_naranja)
-	_solido(Vector3(7.1, 0.93, -1.3), Vector3(0.53, 0.1, 0.53), mat_negro)
+	_solido(Vector3(8.1, 0.45, -1.3), Vector3(0.5, 0.9, 0.5), mat_naranja)
+	_solido(Vector3(8.1, 0.93, -1.3), Vector3(0.53, 0.1, 0.53), mat_negro)
 	# Cajón de herramientas rojo y road-case negro con esquineros
-	_solido(Vector3(12.0, 0.45, -1.2), Vector3(1.0, 0.9, 0.55), mat_rojo)
-	_solido(Vector3(8.95, 0.35, -1.2), Vector3(1.0, 0.7, 0.6), mat_negro)
+	_solido(Vector3(14.0, 0.45, -1.2), Vector3(1.0, 0.9, 0.55), mat_rojo)
+	_solido(Vector3(9.95, 0.35, -1.2), Vector3(1.0, 0.7, 0.6), mat_negro)
 	for sx in [-0.5, 0.5]:
-		_caja(self, Vector3(8.95 + sx, 0.35, -1.2), Vector3(0.05, 0.72, 0.62), mat_metal)
+		_caja(self, Vector3(9.95 + sx, 0.35, -1.2), Vector3(0.05, 0.72, 0.62), mat_metal)
 
 	# Zona de lubricantes: tambores de colores sobre una batea amarilla
 	_batea(Vector3(4.5, 0.0, -28.7), "BC-8")
 
 	# Armarios de seguridad: rojo = inflamables, celeste = corrosivos
-	_armario(Vector3(9.8, 1.0, -29.7), mat_rojo, "INF-01")
-	_armario(Vector3(11.2, 1.0, -29.7), _mat(Color(0.45, 0.70, 0.85), 0.5), "COR-01")
+	_armario(Vector3(11.3, 1.0, -29.7), mat_rojo, "INF-01")
+	_armario(Vector3(12.7, 1.0, -29.7), _mat(Color(0.45, 0.70, 0.85), 0.5), "COR-01")
 
 
 func _zorra(pos: Vector3, giro: float) -> void:
@@ -687,16 +687,16 @@ func _palets() -> void:
 	_palet(Vector3(4.3, 0.0, -8.0), 180.0, 2, 2)
 	_palet(Vector3(4.3, 0.0, -17.0), 0.0, 2, 1)
 	_palet(Vector3(4.3, 0.0, -20.0), 0.0, 3, 2)
-	_palet(Vector3(6.7, 0.0, -23.0), 180.0, 2, 0)
-	_palet(Vector3(6.7, 0.0, -26.0), 0.0, 2, 1)
-	_palet(Vector3(6.7, 0.75, -26.0), 0.0, 2, 1)    # apilado
+	_palet(Vector3(7.7, 0.0, -23.0), 180.0, 2, 0)
+	_palet(Vector3(7.7, 0.0, -26.0), 0.0, 2, 1)
+	_palet(Vector3(7.7, 0.75, -26.0), 0.0, 2, 1)    # apilado
 	# Pasillo 3
-	_palet(Vector3(9.3, 0.0, -6.0), 0.0, 2, 2)
-	_palet(Vector3(9.3, 0.0, -9.0), 180.0, 3, 1)
-	_palet(Vector3(9.3, 0.0, -18.0), 0.0, 2, 0)
-	_palet(Vector3(9.3, 0.0, -21.0), 180.0, 2, 2)
-	_palet(Vector3(11.7, 0.0, -24.0), 0.0, 3, 1)
-	_palet(Vector3(11.7, 0.0, -27.0), 180.0, 2, 0)
+	_palet(Vector3(10.3, 0.0, -6.0), 0.0, 2, 2)
+	_palet(Vector3(10.3, 0.0, -9.0), 180.0, 3, 1)
+	_palet(Vector3(10.3, 0.0, -18.0), 0.0, 2, 0)
+	_palet(Vector3(10.3, 0.0, -21.0), 180.0, 2, 2)
+	_palet(Vector3(13.7, 0.0, -24.0), 0.0, 3, 1)
+	_palet(Vector3(13.7, 0.0, -27.0), 180.0, 2, 0)
 
 
 func _crear_aviso() -> void:
