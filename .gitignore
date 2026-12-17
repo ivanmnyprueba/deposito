@@ -17,3 +17,4 @@ mono_crash.*.json
 
 # Version web generada por GitHub Actions
 build/
+herramientas/respaldo.log

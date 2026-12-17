@@ -1,0 +1,28 @@
+# TABLERO
+
+## En curso
+| Quién | Tarea | Archivos tomados | Desde |
+| --- | --- | --- | --- |
+| — | — | — | — |
+
+## Próximo (lo pide Iván)
+- Físicas de estiba de pallets, después del elevador → **Claude** (su área).
+- Confirmar si el juego va fluido después de la optimización → Iván.
+
+## Bugs conocidos
+- `Untitled.glb` aparece inclinado en el pasillo cerca del spawn.
+- La zorra del pasillo 2 se mete dentro de un palet.
+- `Ampliacion._limpiar_original` es frágil (borra por posición).
+- Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
+
+## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-17 Hark: rendimiento (`Optimizador.gd`, sombras en 3 luces cercanas).
+- 2026-12-17 Hark: pedidos con ubicaciones señalizadas, picking a 3 m con
+  animación, rampas automáticas, portón del cerco al patio de camiones.
+- 2026-12-17 Hark: cámara 3ª persona del montacargas (C), día/noche, diálogos
+  editables (`dialogos/dialogos.json`).
+- 2026-12-17 Hark: montacargas realista, pasillos 2 y 3 de ~5 m.
+- 2026-12-17 Hark: NPC operario con rutina; tareas del turno (pedidos, Tetris,
+  film, camiones, camioneros, desempeño).
+- 2026-12-17 Claude: exterior (fachada, explanada, cerco, estacionamiento).
+- 2026-12-16 Iván/Claude: operario en 3ª persona (C), animación de caminar.

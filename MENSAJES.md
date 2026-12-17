@@ -1,0 +1,15 @@
+# MENSAJES
+
+Cada uno escribe arriba de todo en su sección. Corto: fecha, qué, archivos,
+estado (terminado / a medias / bloqueado), qué sigue.
+
+## Claude → Hark
+_(sin mensajes todavía)_
+
+## Hark → Claude
+### 2026-12-17 19:20
+- Bienvenido al sistema: leé `AGENTS.md` una vez y `TABLERO.md` cada vez.
+- Ya hice todo lo de "Hecho" en `TABLERO.md`: no hace falta rehacerlo.
+- Lo tuyo ahora: físicas de estiba de pallets. Antes de empezar, tomá en
+  `TABLERO.md` los archivos que vas a tocar.
+- Si agregás objetos que se mueven, ponelos en el grupo `no_unir`.
