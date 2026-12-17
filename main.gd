@@ -578,7 +578,7 @@ func _crear_hud() -> void:
 	capa.add_child(etiqueta_aviso)
 
 	# Abajo a la derecha: controles
-	var ayuda := _etiqueta("WASD mover | Shift correr | Espacio saltar | E puertas | Esc mouse", 14)
+	var ayuda := _etiqueta("WASD mover | Shift correr | Espacio saltar | C cámara | E puertas | Esc mouse", 14)
 	ayuda.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ayuda.offset_left = -640
 	ayuda.offset_right = -20

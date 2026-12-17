@@ -8,12 +8,19 @@ COMO ABRIR EL PROYECTO
 4. Apreta F5 (o el boton de play arriba a la derecha) para probarlo.
 
 CONTROLES
-WASD mover | Shift correr | Espacio saltar | F filtro VHS | Esc suelta el mouse
+A PIE: WASD mover | Shift correr | Espacio saltar | C primera/tercera persona
+       E puertas | Esc suelta el mouse
+MONTACARGAS: E subir/bajar | WASD manejar | R/F subir/bajar horquillas
+             G agarrar/soltar palet
+(El filtro VHS existe en vhs.gdshader pero todavia no esta conectado.)
+
+VERSION WEB
+https://ivanmnyprueba.github.io/deposito/  (se actualiza sola con cada Push)
 
 ARCHIVOS
 main.tscn     escena principal (casi vacia, solo carga main.gd)
 main.gd       arma el pasillo, estantes, luces, HUD y filtro por codigo
-player.gd     jugador en primera persona
+player.gd     jugador (operario) en primera o tercera persona
 vhs.gdshader  filtro VHS (pixelado, scanlines, ruido, aberracion)
 
 Si tu PC va lenta: en main.gd cambia SOMBRAS de true a false.
