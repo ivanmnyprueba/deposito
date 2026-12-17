@@ -323,7 +323,7 @@ func _bajar() -> void:
 func _crear_audio() -> void:
 	audio = AudioStreamPlayer.new()
 	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = 22050.0
+	gen.mix_rate = 11025.0
 	gen.buffer_length = 0.12
 	audio.stream = gen
 	audio.volume_db = -9.0
@@ -338,18 +338,21 @@ func _llenar_audio() -> void:
 	var n := audio_pb.get_frames_available()
 	if n <= 0:
 		return
-	var sr := 22050.0
+	var sr := 11025.0
 	var carga := clampf(absf(acel_actual) / 2.0, 0.0, 1.0)
 	var meta_rpm := 0.15 + 0.6 * absf(vel) / VEL_MAX + 0.25 * carga + (0.15 if absf(vel_horq) > 0.05 else 0.0)
 	rpm = lerpf(rpm, meta_rpm, 0.08)
 	var f := 34.0 + rpm * 70.0
 	var amp := 0.10 + 0.10 * rpm
 	var bip := vel < -0.05
+	var buf := PackedVector2Array()
+	buf.resize(n)
+	var paso1 := f / sr
+	var paso2 := f * 2.01 / sr
 	for i in n:
-		fase_motor = fmod(fase_motor + f / sr, 1.0)
-		fase_motor2 = fmod(fase_motor2 + f * 2.01 / sr, 1.0)
-		var m := sin(fase_motor * TAU) * 0.6 + sin(fase_motor2 * TAU) * 0.25 + (randf() - 0.5) * 0.12
-		m *= amp
+		fase_motor = fmod(fase_motor + paso1, 1.0)
+		fase_motor2 = fmod(fase_motor2 + paso2, 1.0)
+		var m := (sin(fase_motor * TAU) * 0.6 + sin(fase_motor2 * TAU) * 0.25 + (randf() - 0.5) * 0.12) * amp
 		if bip:
 			t_bip += 1.0 / sr
 			if fmod(t_bip, 0.9) < 0.45:
@@ -357,7 +360,8 @@ func _llenar_audio() -> void:
 				m += (0.07 if fase_bip < 0.5 else -0.07)
 		else:
 			t_bip = 0.0
-		audio_pb.push_frame(Vector2(m, m))
+		buf[i] = Vector2(m, m)
+	audio_pb.push_buffer(buf)
 
 
 # ---------- Armado del modelo ----------

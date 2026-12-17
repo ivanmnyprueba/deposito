@@ -55,6 +55,10 @@ var n_descarga := 0
 var t_prox_pedido := 15.0
 var t_prox_descarga := 80.0
 var aviso_cooldown := 0.0
+var animando_caja := false          # mientras la caja vuela del rack al palet
+var marcadores := {}                # loc -> Node3D (flecha + cartel sobre la ubicación)
+const RADIO_PICKING := 3.0          # a cuántos metros de la ubicación podés tomar la caja
+const PASILLO_DE := {"R1": "pasillo 2", "R2": "pasillo 3"}
 
 # HUD
 var hud_barra: ColorRect
@@ -116,6 +120,7 @@ func _ready() -> void:
 	_crear_envolvedora()
 	_crear_vacios()
 	_crear_recepcion()
+	_carteles_ubicaciones()
 	paleteras.append(_crear_paletera(Vector3(-2.0, 0.0, -3.1), 0.0, "1"))
 	paleteras.append(_crear_paletera(Vector3(10.05, 0.0, -4.4), 0.0, "2"))
 	listo = true
@@ -141,6 +146,8 @@ func _process(delta: float) -> void:
 		_revisar_descarga(delta)
 	_revisar_camiones_salida()
 	_actualizar_hud(delta)
+	_actualizar_marcadores(delta)
+	_animar_rampas(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -376,8 +383,12 @@ func _accion_q() -> Dictionary:
 					return {"texto": "Primero cargá un palet vacío en la paletera", "fn": func(): pass}
 				if paletera == null:
 					return {"texto": "Necesitás una paletera con un palet [F]", "fn": func(): pass}
-			else:
+			elif animando_caja:
+				return {"texto": "Cargando caja...", "fn": func(): pass}
+			elif _falta_en_pedido(loc):
 				return {"texto": "[Q] tomar caja de %s" % loc, "fn": _tomar_caja.bind(loc)}
+			else:
+				return {"texto": "%s no está en el pedido (o ya está completa)" % loc, "fn": func(): pass}
 
 	# Envolvedora
 	if _dist_xz(pos, ENVOLVEDORA) < 2.4 and palet_mano != null:
@@ -413,16 +424,171 @@ func _dist_xz(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
+func _pos_ubicacion(rack: String, letra: String) -> Vector3:
+	return Vector3(float(RACK_X[rack]), 0.0, float(LETRAS_Z[letra]))
+
+
+# La ubicación más cercana (en el mismo pasillo). Si alguna del pedido que
+# todavía falta está en el radio, gana esa.
 func _ubicacion_cercana(pos: Vector3) -> String:
+	var mejor := ""
+	var mejor_d := 99.0
+	var mejor_ped := ""
+	var mejor_ped_d := 99.0
 	for rack in RACK_X:
 		var cara: float = RACK_X[rack]
-		if pos.x > cara - 1.7 and pos.x < cara - 0.05:
+		if pos.x > cara - 4.6 and pos.x < cara - 0.05:
 			for letra in LETRAS_Z:
 				if rack == "R2" and letra == "A":
 					continue
-				if absf(pos.z - float(LETRAS_Z[letra])) < 1.15:
-					return "%s-%s" % [rack, letra]
-	return ""
+				var loc := "%s-%s" % [rack, letra]
+				var d := _dist_xz(pos, _pos_ubicacion(rack, letra))
+				if d > RADIO_PICKING:
+					continue
+				if d < mejor_d:
+					mejor_d = d
+					mejor = loc
+				if _falta_en_pedido(loc) and d < mejor_ped_d:
+					mejor_ped_d = d
+					mejor_ped = loc
+	return mejor_ped if mejor_ped != "" else mejor
+
+
+func _falta_en_pedido(loc: String) -> bool:
+	if pedido.is_empty():
+		return false
+	for it in pedido["items"]:
+		if it["loc"] == loc and it["hechos"] < it["cant"]:
+			return true
+	return false
+
+
+# Animación (tosca a propósito): la caja sale del estante, viene a tus manos
+# y la apoyás en el palet. Mientras tanto no te movés.
+func _animar_caja(rack: String, letra: String, palet: StaticBody3D, i: int) -> void:
+	var base := _pos_ubicacion(rack, letra)
+	var nivel: float = [0.33, 1.33][rng.randi_range(0, 1)]
+	var desde := Vector3(base.x + 0.35, nivel + 0.18, base.z + rng.randf_range(-0.6, 0.6))
+	var caja := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.46, 0.29, 0.56)
+	caja.mesh = bm
+	caja.material_override = m_carton_a if i % 3 != 0 else m_carton_b
+	main.add_child(caja)
+	caja.global_position = desde
+	jugador.set_physics_process(false)
+	jugador.velocity = Vector3.ZERO
+	# Te das vuelta hacia el rack
+	var hacia := desde - jugador.global_position
+	var yaw_rack := atan2(-hacia.x, -hacia.z)
+	var t := create_tween()
+	t.tween_property(jugador, "rotation:y", jugador.rotation.y + wrapf(yaw_rack - jugador.rotation.y, -PI, PI), 0.25)
+	await t.finished
+	# Del estante a las manos
+	var adelante := -jugador.global_transform.basis.z
+	var manos := jugador.global_position + adelante * 0.45 + Vector3(0, 1.05, 0)
+	t = create_tween()
+	t.tween_property(caja, "global_position", manos, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(caja, "rotation:y", jugador.rotation.y, 0.45)
+	t.tween_interval(0.15)
+	await t.finished
+	# De las manos al lugar que le toca en el palet
+	var capa := i / 4
+	var k := i % 4
+	var sx := -0.3 if k % 2 == 0 else 0.3
+	var sz := -0.24 if k < 2 else 0.24
+	if palet == null or not is_instance_valid(palet):
+		caja.queue_free()
+		jugador.set_physics_process(true)
+		return
+	var destino := palet.to_global(Vector3(sx, 0.3 + 0.3 * capa, sz))
+	var medio := (caja.global_position + destino) / 2.0 + Vector3(0, 0.35, 0)
+	t = create_tween()
+	t.tween_property(caja, "global_position", medio, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(caja, "rotation:y", palet.global_rotation.y + PI / 2.0, 0.5)
+	t.tween_property(caja, "global_position", destino, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	await t.finished
+	caja.queue_free()
+	jugador.set_physics_process(true)
+
+
+# Flecha y cartel sobre cada ubicación que falta del pedido + carteles fijos
+func _actualizar_marcadores(delta: float) -> void:
+	var faltan := {}
+	if not pedido.is_empty() and pedido["estado"] == "preparar":
+		for it in pedido["items"]:
+			if it["hechos"] < it["cant"]:
+				faltan[it["loc"]] = it
+	for loc in marcadores.keys():
+		if not faltan.has(loc):
+			(marcadores[loc] as Node3D).queue_free()
+			marcadores.erase(loc)
+	for loc in faltan:
+		var it: Dictionary = faltan[loc]
+		if not marcadores.has(loc):
+			marcadores[loc] = _crear_marcador(it["rack"], it["letra"])
+		var m: Node3D = marcadores[loc]
+		var falta: int = it["cant"] - it["hechos"]
+		(m.get_meta("texto") as Label3D).text = "%s\n%d caja%s" % [loc, falta, "" if falta == 1 else "s"]
+		var flecha: Node3D = m.get_meta("flecha")
+		flecha.position.y = 2.75 + sin(Time.get_ticks_msec() / 250.0) * 0.08
+		flecha.rotation.y += delta * 2.0
+
+
+func _crear_marcador(rack: String, letra: String) -> Node3D:
+	var base := _pos_ubicacion(rack, letra)
+	var m := Node3D.new()
+	add_child(m)
+	m.global_position = Vector3(base.x - 0.9, 0.0, base.z)
+	var verde := _emisivo(Color(0.25, 1.0, 0.45), 2.2)
+	verde.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	verde.albedo_color.a = 0.55
+	# Zona pintada en el piso, frente al módulo
+	_caja(m, Vector3(0.2, 0.015, 0), Vector3(1.5, 0.01, 2.3), verde)
+	# Flecha que gira y flota
+	var flecha := Node3D.new()
+	m.add_child(flecha)
+	var cono := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.22
+	cm.bottom_radius = 0.0
+	cm.height = 0.4
+	cono.mesh = cm
+	cono.material_override = _emisivo(Color(0.25, 1.0, 0.45), 3.0)
+	flecha.add_child(cono)
+	m.set_meta("flecha", flecha)
+	var l := Label3D.new()
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.font_size = 64
+	l.pixel_size = 0.006
+	l.outline_size = 12
+	l.modulate = Color(0.6, 1.0, 0.7)
+	l.no_depth_test = true
+	l.position = Vector3(0, 3.35, 0)
+	m.add_child(l)
+	m.set_meta("texto", l)
+	return m
+
+
+func _carteles_ubicaciones() -> void:
+	for rack in RACK_X:
+		for letra in LETRAS_Z:
+			if rack == "R2" and letra == "A":
+				continue
+			var p := _pos_ubicacion(rack, letra)
+			# Chapa amarilla con la ubicación, a la altura de los ojos, en cada módulo
+			var raiz := Node3D.new()
+			raiz.position = Vector3(p.x - 0.06, 1.95, p.z)
+			raiz.rotation_degrees.y = -90.0
+			add_child(raiz)
+			_caja(raiz, Vector3.ZERO, Vector3(0.75, 0.26, 0.02), m_amarillo)
+			var l := Label3D.new()
+			l.text = "%s-%s" % [rack, letra]
+			l.font_size = 64
+			l.pixel_size = 0.004
+			l.modulate = Color(0.05, 0.05, 0.05)
+			l.position = Vector3(0, 0, 0.015)
+			raiz.add_child(l)
 
 
 func _tomar_vacio() -> void:
@@ -434,8 +600,15 @@ func _tomar_vacio() -> void:
 
 
 func _tomar_caja(loc: String) -> void:
+	if animando_caja:
+		return
 	for it in pedido["items"]:
 		if it["loc"] == loc and it["hechos"] < it["cant"]:
+			animando_caja = true
+			await _animar_caja(it["rack"], it["letra"], palet_mano, pedido["cajas"].size())
+			animando_caja = false
+			if pedido.is_empty() or palet_mano == null:
+				return
 			it["hechos"] += 1
 			pedido["cajas"].append(it["letra"])
 			_agregar_caja_visual(palet_mano, pedido["cajas"].size() - 1)
@@ -909,17 +1082,29 @@ func _crear_porton(i: int) -> void:
 	for j in 12:
 		_caja(self, Vector3(x - ANCHO_PORTON / 2.0 + 0.125 + 0.25 * j, 0.008, -0.35), Vector3(0.25, 0.012, 0.5), m_amarillo if j % 2 == 0 else m_negro)
 
-	# Rampa niveladora entre el piso y la caja del camión
-	var rampa := StaticBody3D.new()
-	rampa.position = Vector3(x, 0.07, 0.7)
-	rampa.rotation.x = -atan2(0.2, 1.0)
+	# Rampa niveladora: se despliega sola cuando el portón está abierto y hay
+	# un camión estacionado; si no, queda levantada (vertical) contra el muelle.
+	var bisagra := Node3D.new()
+	bisagra.position = Vector3(x, 0.0, 0.18)
+	add_child(bisagra)
+	var rampa := AnimatableBody3D.new()
+	rampa.sync_to_physics = false
+	rampa.position = Vector3(0, 0.0, 0.52)
 	var rcs := CollisionShape3D.new()
 	var rbs := BoxShape3D.new()
 	rbs.size = Vector3(2.6, 0.06, 1.04)
 	rcs.shape = rbs
 	rampa.add_child(rcs)
 	_caja(rampa, Vector3.ZERO, Vector3(2.6, 0.06, 1.04), m_metal)
-	add_child(rampa)
+	# Chapa antideslizante y borde amarillo
+	for j in 5:
+		_caja(rampa, Vector3(0, 0.035, -0.4 + 0.2 * j), Vector3(2.5, 0.01, 0.04), m_gris)
+	_caja(rampa, Vector3(0, 0.0, 0.5), Vector3(2.6, 0.07, 0.06), m_amarillo)
+	bisagra.add_child(rampa)
+	bisagra.rotation.x = deg_to_rad(-88.0)
+	p["bisagra"] = bisagra
+	p["rampa_col"] = rcs
+	p["rampa_t"] = 0.0
 
 	# Botonera con luz verde/roja (adentro, a la derecha)
 	p["control"] = Vector3(x + ANCHO_PORTON / 2.0 + 0.45, 1.0, -0.25)
@@ -949,6 +1134,22 @@ func _crear_porton(i: int) -> void:
 func _alternar_porton(p: Dictionary) -> void:
 	p["abierto"] = not p["abierto"]
 	(p["luz"] as MeshInstance3D).material_override = m_verde_luz if p["abierto"] else m_rojo_luz
+
+
+const ANG_RAMPA_ARRIBA := -88.0
+var ANG_RAMPA_ABAJO := -rad_to_deg(atan2(0.2, 1.0))
+
+
+func _animar_rampas(delta: float) -> void:
+	for p in portones:
+		if not p.has("bisagra"):
+			continue
+		var cam = p["camion"]
+		var bajar: bool = p["apertura"] > 0.85 and cam != null and cam.get_meta("estado") == "estacionado"
+		p["rampa_t"] = move_toward(p["rampa_t"], 1.0 if bajar else 0.0, delta / 1.4)
+		var k: float = p["rampa_t"]
+		k = k * k * (3.0 - 2.0 * k)
+		(p["bisagra"] as Node3D).rotation.x = deg_to_rad(lerpf(ANG_RAMPA_ARRIBA, ANG_RAMPA_ABAJO, k))
 
 
 func _animar_portones(delta: float) -> void:
@@ -1438,7 +1639,7 @@ func _actualizar_hud(delta: float) -> void:
 		lineas.append(" [%s] paletera + palet vacío" % ("x" if tiene else " "))
 		for it in pedido["items"]:
 			var ok: bool = it["hechos"] >= it["cant"]
-			lineas.append(" [%s] %s   %d/%d" % ["x" if ok else " ", it["loc"], it["hechos"], it["cant"]])
+			lineas.append(" [%s] %s  (%s)   %d/%d" % ["x" if ok else " ", it["loc"], PASILLO_DE[it["rack"]], it["hechos"], it["cant"]])
 		lineas.append(" [%s] acondicionar (envolvedora)" % ("x" if pedido["estado"] == "cargar" else " "))
 		lineas.append(" [ ] cargar en PORTÓN 2")
 	if not descarga.is_empty():

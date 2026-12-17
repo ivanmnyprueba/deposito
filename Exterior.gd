@@ -184,7 +184,29 @@ func _suelo() -> void:
 func _cerco() -> void:
 	_tramo_cerco(Vector2(-24.0, -22.5), Vector2(-24.0, 10.0))     # oeste
 	_tramo_cerco(Vector2(-24.0, 10.0), Vector2(-3.7, 10.0))       # norte
-	_tramo_cerco(Vector2(-3.7, 10.0), Vector2(-3.7, 0.2))         # este (junto al hall)
+	# Este (junto al hall), con un portón abierto de 4 m hacia el patio de camiones
+	_tramo_cerco(Vector2(-3.7, 10.0), Vector2(-3.7, 7.0))
+	_tramo_cerco(Vector2(-3.7, 3.0), Vector2(-3.7, 0.2))
+	_porton_patio(3.0, 7.0)
+
+
+# Portón corredizo del cerco, abierto (corrido hacia el norte, por afuera)
+func _porton_patio(z0: float, z1: float) -> void:
+	var x := -3.7
+	for z in [z0, z1]:
+		_solido(Vector3(x, 1.25, z), Vector3(0.14, 2.5, 0.14), mat_alambre)
+	# Hoja corrida, paralela al cerco y del lado de la explanada
+	var hoja := Node3D.new()
+	hoja.position = Vector3(x + 0.25, 0.0, z1 + 2.0)
+	add_child(hoja)
+	_caja(hoja, Vector3(0, 0.15, 0), Vector3(0.06, 0.08, 4.0), mat_alambre)
+	_caja(hoja, Vector3(0, 2.1, 0), Vector3(0.06, 0.08, 4.0), mat_alambre)
+	for dz in [-2.0, 0.0, 2.0]:
+		_caja(hoja, Vector3(0, 1.12, dz), Vector3(0.06, 2.0, 0.06), mat_alambre)
+	_caja(hoja, Vector3(0, 1.12, 0), Vector3(0.01, 1.95, 4.0), mat_malla)
+	# Riel en el piso y cartel
+	_caja(self, Vector3(x, 0.01, (z0 + z1) / 2.0), Vector3(0.08, 0.02, z1 - z0), mat_alambre)
+	_rotulo("PATIO DE CAMIONES", Vector3(x - 0.1, 2.75, (z0 + z1) / 2.0), Color(0.95, 0.85, 0.3), 40, -90.0)
 	_tramo_cerco(Vector2(-24.0, -22.5), Vector2(-10.9, -22.5))    # sur
 
 

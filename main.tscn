@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://Tareas.gd" id="6_tareas"]
 [ext_resource type="Script" path="res://Dialogos.gd" id="7_dialogos"]
 [ext_resource type="Script" path="res://Ciclo.gd" id="8_ciclo"]
+[ext_resource type="Script" path="res://Optimizador.gd" id="9_opt"]
 
 [node name="Main" type="Node3D" unique_id=1898310302]
 script = ExtResource("1")
@@ -30,3 +31,6 @@ script = ExtResource("7_dialogos")
 
 [node name="Ciclo" type="Node3D" parent="."]
 script = ExtResource("8_ciclo")
+
+[node name="Optimizador" type="Node" parent="."]
+script = ExtResource("9_opt")

@@ -42,12 +42,12 @@ func _ready() -> void:
 
 	sol = DirectionalLight3D.new()
 	sol.shadow_enabled = true
-	sol.directional_shadow_max_distance = 60.0
+	sol.directional_shadow_max_distance = 45.0
+	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sol.rotation_degrees.y = -35.0
 	add_child(sol)
 	luna = DirectionalLight3D.new()
-	luna.shadow_enabled = true
-	luna.directional_shadow_max_distance = 40.0
+	luna.shadow_enabled = false   # muy tenue: la sombra no se nota y cuesta
 	luna.light_color = Color(0.55, 0.65, 0.95)
 	luna.rotation_degrees.y = 145.0
 	add_child(luna)
