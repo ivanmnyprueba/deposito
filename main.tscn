@@ -5,6 +5,7 @@
 [ext_resource type="Script" uid="uid://dcip7o7yo8ys5" path="res://Ampliacion.gd" id="3"]
 [ext_resource type="PackedScene" uid="uid://d248l1rqt3k1o" path="res://character/Untitled.glb" id="4_1bvp3"]
 [ext_resource type="Script" path="res://NPC.gd" id="5_npc"]
+[ext_resource type="Script" path="res://Tareas.gd" id="6_tareas"]
 
 [node name="Main" type="Node3D" unique_id=1898310302]
 script = ExtResource("1")
@@ -18,3 +19,6 @@ script = ExtResource("3")
 [node name="Untitled" parent="." unique_id=1957268155 instance=ExtResource("4_1bvp3")]
 transform = Transform3D(0.87660086, 0.05236669, -0.10978904, 0, 0.79878795, 0.38100234, 0.12163842, -0.37738642, 0.791207, 0.095, 0.03, -3.44)
 script = ExtResource("5_npc")
+
+[node name="Tareas" type="Node3D" parent="." unique_id=771203455]
+script = ExtResource("6_tareas")
