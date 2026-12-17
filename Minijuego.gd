@@ -65,6 +65,17 @@ func iniciar(cajas: Array) -> void:
 	_buscar_lugar()
 
 
+# Solo el film: la estiba ya se hizo mientras armabas el pedido
+func iniciar_film(armado: float) -> void:
+	iniciar([])
+	puntaje_armado = armado
+	var nota := "BUENA" if armado >= 0.75 else ("REGULAR" if armado >= 0.45 else "MALA")
+	cartel = "Estiba %s (%d%%). Ahora el film." % [nota, roundi(armado * 100.0)]
+	t_cartel = 2.5
+	fase = "film"
+	t = 0.0
+
+
 func _capa_vacia() -> PackedInt32Array:
 	var c := PackedInt32Array()
 	c.resize(COLS * FILAS)

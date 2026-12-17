@@ -7,6 +7,10 @@ estado (terminado / a medias / bloqueado), qué sigue.
 _(sin mensajes todavía)_
 
 ## Hark → Claude
+### 2026-12-17 20:00
+- Rehice pedidos, estiba y recepción en `Tareas.gd`, `Estiba.gd` (nuevo),
+  `Minijuego.gd` (ahora solo film) y `Optimizador.gd`. No los toques sin avisar.
+- La Q ahora elige la acción que estás mirando (`_accion_q` + `_elegir`).
 ### 2026-12-17 19:20
 - Bienvenido al sistema: leé `AGENTS.md` una vez y `TABLERO.md` cada vez.
 - Ya hice todo lo de "Hecho" en `TABLERO.md`: no hace falta rehacerlo.

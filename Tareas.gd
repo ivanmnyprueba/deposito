@@ -58,6 +58,23 @@ var aviso_cooldown := 0.0
 var animando_caja := false          # mientras la caja vuela del rack al palet
 var marcadores := {}                # loc -> Node3D (flecha + cartel sobre la ubicación)
 const RADIO_PICKING := 3.0          # a cuántos metros de la ubicación podés tomar la caja
+# Las ubicaciones del frente (A, B, C) son de productos HEAVY: el recorrido
+# natural del pasillo va de lo pesado a lo liviano.
+const LETRAS_HEAVY := ["A", "B", "C"]
+var estiba: Node = null              # vista de arriba mientras acomodás una caja
+var pregunta := {}                   # panel con opciones 1-4 (recepción)
+var hud_pregunta: Label
+var vel_paletera := Vector3.ZERO
+var pos_paletera := Vector3.ZERO
+var yaw_paletera := 0.0
+var cajas_sueltas: Array = []        # cajas que se cayeron (RigidBody3D)
+var m_heavy: StandardMaterial3D
+var m_aplastada: StandardMaterial3D
+var m_mojada: StandardMaterial3D
+var m_marcador: StandardMaterial3D
+var m_marcador_flecha: StandardMaterial3D
+var prompt_previo := ""
+var tareas_previo := ""
 const PASILLO_DE := {"R1": "pasillo 2", "R2": "pasillo 3"}
 
 # HUD
@@ -140,6 +157,7 @@ func _process(delta: float) -> void:
 		paletera.set_meta("ultimo", paletera.global_transform)
 	_animar_portones(delta)
 	_animar_choferes(delta)
+	_mover_carga(delta)
 	if minijuego == null:
 		_programar(delta)
 		_revisar_pedido(delta)
@@ -151,9 +169,19 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not listo or minijuego != null:
+	if not listo or minijuego != null or estiba != null:
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if not pregunta.is_empty():
+		var n: int = event.keycode - KEY_1
+		if n >= 0 and n < pregunta["opciones"].size():
+			var fn: Callable = pregunta["fn"]
+			_cerrar_pregunta()
+			fn.call(n)
+		elif event.keycode == KEY_ESCAPE:
+			_cerrar_pregunta()
+		get_viewport().set_input_as_handled()
 		return
 	var manejando := _manejando()
 	match event.keycode:
@@ -222,7 +250,8 @@ func _nuevo_pedido() -> void:
 	var items: Array = []
 	var usados := {}
 	var total := 0
-	var objetivo := rng.randi_range(3, 6)
+	var objetivo := rng.randi_range(6, 10)
+	var sorpresa := rng.randf() < 0.4      # una HEAVY escondida en zona de livianas
 	while total < objetivo:
 		var rack := "R1" if rng.randf() < 0.5 else "R2"
 		var letras := ["A", "B", "C", "D", "E", "F", "G"] if rack == "R1" else ["B", "C", "D", "E", "F", "G"]
@@ -231,9 +260,18 @@ func _nuevo_pedido() -> void:
 		if usados.has(loc):
 			continue
 		usados[loc] = true
-		var cant := mini(rng.randi_range(1, 2), objetivo - total)
-		items.append({"loc": loc, "rack": rack, "letra": letra, "cant": cant, "hechos": 0})
+		var cant := mini(rng.randi_range(1, 3), objetivo - total)
+		var heavy: bool = letra in LETRAS_HEAVY
+		var oculta := false
+		if not heavy and sorpresa and letra in ["E", "F", "G"]:
+			heavy = true
+			oculta = true
+			sorpresa = false
+		items.append({"loc": loc, "rack": rack, "letra": letra, "cant": cant, "hechos": 0,
+			"pesada": heavy, "oculta": oculta})
 		total += cant
+	# Orden del recorrido: del frente al fondo (de lo pesado a lo liviano)
+	items.sort_custom(func(a, b): return LETRAS_Z[a["letra"]] > LETRAS_Z[b["letra"]])
 	pedido = {
 		"id": n_pedido, "items": items, "total": total, "cajas": [], "palet": null,
 		"estado": "preparar", "tiempo": 0.0, "errores": 0, "armado": -1.0, "film": -1.0,
@@ -300,23 +338,7 @@ func _revisar_descarga(_delta: float) -> void:
 	if not descarga["atrasado"] and descarga["tiempo"] > LIMITE_DESCARGA:
 		descarga["atrasado"] = true
 		_sumar(-3.0, "Descarga atrasada, el chofer se queja")
-	var en_zona := _palets_en_recepcion()
-	descarga["en_zona"] = en_zona
-	if en_zona >= descarga["palets"].size():
-		var d := 8.0 + (0.0 if descarga["atrasado"] else 3.0)
-		_sumar(d, "Descarga %d terminada" % descarga["id"])
-		var cam = portones[0]["camion"]
-		if cam:
-			cam.set_meta("salir", true)
-		var lista: Array = descarga["palets"]
-		descarga = {}
-		t_prox_descarga = 150.0
-		# Al rato "los ubica otro turno" y desaparecen de recepción
-		get_tree().create_timer(30.0).timeout.connect(func():
-			for p in lista:
-				if is_instance_valid(p) and _apoyado(p):
-					p.queue_free()
-		)
+	descarga["en_zona"] = _palets_en_recepcion()
 
 
 func _palets_en_recepcion() -> int:
@@ -360,57 +382,186 @@ func _nivel() -> String:
 #  Acciones con Q
 # ======================================================================
 
+# Todas las acciones posibles cerca tuyo; gana la que estás mirando y más cerca.
 func _accion_q() -> Dictionary:
+	if estiba != null or not pregunta.is_empty():
+		return {}
 	var pos := jugador.global_position
+	var manejando := _manejando()
+	var cand: Array = []
+	var nada := func(): pass
+
 	# Palets vacíos
-	if paletera and palet_mano == null and _dist_xz(pos, VACIOS) < 2.3:
-		return {"texto": "[Q] cargar un palet vacío en la paletera", "fn": _tomar_vacio}
+	if paletera and palet_mano == null and not manejando:
+		cand.append({"texto": "[Q] cargar un palet vacío en la paletera", "fn": _tomar_vacio, "punto": VACIOS, "radio": 2.6})
 
 	# Botonera de los portones (también desde el montacargas)
 	for p in portones:
-		if pos.distance_to(p["control"]) < (2.8 if _manejando() else 1.8):
-			var txt := "[Q] cerrar %s" % p["nombre"] if p["abierto"] else "[Q] abrir %s" % p["nombre"]
-			return {"texto": txt, "fn": _alternar_porton.bind(p)}
-	if _manejando():
-		return {}
+		var txt := "[Q] cerrar %s" % p["nombre"] if p["abierto"] else "[Q] abrir %s" % p["nombre"]
+		cand.append({"texto": txt, "fn": _alternar_porton.bind(p), "punto": p["control"], "radio": 3.4 if manejando else 2.6})
 
-	# Picking en los racks
-	if not pedido.is_empty() and pedido["estado"] == "preparar":
-		var loc := _ubicacion_cercana(pos)
-		if loc != "":
-			if paletera == null or palet_mano == null or palet_mano != pedido["palet"]:
-				if paletera and palet_mano == null:
-					return {"texto": "Primero cargá un palet vacío en la paletera", "fn": func(): pass}
+	if not manejando:
+		# Picking en los racks
+		if not pedido.is_empty() and pedido["estado"] == "preparar":
+			var loc := _ubicacion_cercana(pos)
+			if loc != "":
+				var it_p := _pos_ubicacion(loc.substr(0, 2), loc.substr(3, 1))
+				var c := {"punto": it_p, "radio": RADIO_PICKING + 0.5, "suelto": true}
 				if paletera == null:
-					return {"texto": "Necesitás una paletera con un palet [F]", "fn": func(): pass}
-			elif animando_caja:
-				return {"texto": "Cargando caja...", "fn": func(): pass}
-			elif _falta_en_pedido(loc):
-				return {"texto": "[Q] tomar caja de %s" % loc, "fn": _tomar_caja.bind(loc)}
-			else:
-				return {"texto": "%s no está en el pedido (o ya está completa)" % loc, "fn": func(): pass}
+					c["texto"] = "Necesitás una paletera con un palet [F]"; c["fn"] = nada
+				elif palet_mano == null:
+					c["texto"] = "Primero cargá un palet vacío en la paletera"; c["fn"] = nada
+				elif palet_mano != pedido["palet"]:
+					c["texto"] = "Ese no es el palet del pedido"; c["fn"] = nada
+				elif animando_caja:
+					c["texto"] = "Cargando caja..."; c["fn"] = nada
+				elif _falta_en_pedido(loc):
+					c["texto"] = "[Q] tomar caja de %s" % loc; c["fn"] = _tomar_caja.bind(loc)
+				else:
+					c["texto"] = "%s no está en el pedido (o ya está completa)" % loc; c["fn"] = nada
+				cand.append(c)
 
-	# Envolvedora
-	if _dist_xz(pos, ENVOLVEDORA) < 2.4 and palet_mano != null:
-		if not pedido.is_empty() and palet_mano == pedido["palet"]:
+		# Envolvedora
+		if palet_mano != null and not pedido.is_empty() and palet_mano == pedido["palet"]:
 			if pedido["estado"] == "acondicionar":
-				return {"texto": "[Q] acondicionar el palet (armado + film)", "fn": _iniciar_minijuego}
-			if pedido["estado"] == "preparar":
-				return {"texto": "Faltan cajas del pedido", "fn": func(): pass}
+				cand.append({"texto": "[Q] envolver el palet con film", "fn": _iniciar_minijuego, "punto": ENVOLVEDORA, "radio": 3.0, "suelto": true})
+			elif pedido["estado"] == "preparar":
+				cand.append({"texto": "Faltan cajas del pedido", "fn": nada, "punto": ENVOLVEDORA, "radio": 3.0, "suelto": true})
 
-	# Camionero
-	for p in portones:
-		var cam = p["camion"]
-		if cam and cam.get_meta("estado") == "estacionado":
-			var ch: Node3D = cam.get_meta("chofer")
-			if ch.visible and pos.distance_to(ch.global_position) < 2.2:
-				return {"texto": "[Q] hablar con el camionero", "fn": _hablar_chofer.bind(ch)}
+		# Recepción: revisar cada palet que bajaste
+		if not descarga.is_empty() and descarga["estado"] == "bajando":
+			for pal in descarga["palets"]:
+				if not is_instance_valid(pal) or not _apoyado(pal) or pal.get_meta("recibido", false):
+					continue
+				var g: Vector3 = pal.global_position
+				if ZONA_REC.has_point(Vector2(g.x, g.z)):
+					cand.append({"texto": "[Q] recepcionar palet (contar y revisar contra el remito)", "fn": _recepcionar.bind(pal), "punto": g + Vector3(0, 0.6, 0), "radio": 2.4})
 
-	# Operario (NPC)
-	var npc := main.get_node_or_null("Untitled") as Node3D
-	if npc and _dist_xz(pos, npc.global_position) < 1.9:
-		return {"texto": "[Q] hablar con el operario", "fn": _dialogo.bind("operario", npc)}
-	return {}
+		# Camionero
+		for p in portones:
+			var cam = p["camion"]
+			if cam and cam.get_meta("estado") == "estacionado":
+				var ch: Node3D = cam.get_meta("chofer")
+				if ch.visible:
+					var c2 := {"punto": ch.global_position + Vector3(0, 1.4, 0), "radio": 2.6}
+					if int(cam.get_meta("porton")) == 0 and not descarga.is_empty() and descarga["estado"] == "bajando":
+						if _recibidos() >= descarga["palets"].size():
+							c2["texto"] = "[Q] firmar el remito"; c2["fn"] = _firmar_remito
+						else:
+							c2["texto"] = "[Q] hablar con el camionero (faltan palets por recepcionar)"; c2["fn"] = _hablar_chofer.bind(ch)
+					else:
+						c2["texto"] = "[Q] hablar con el camionero"; c2["fn"] = _hablar_chofer.bind(ch)
+					cand.append(c2)
+
+		# Operario (NPC)
+		var npc := main.get_node_or_null("Untitled") as Node3D
+		if npc:
+			cand.append({"texto": "[Q] hablar con el operario", "fn": _dialogo.bind("operario", npc), "punto": npc.global_position + Vector3(0, 1.4, 0), "radio": 2.2})
+	return _elegir(cand, manejando)
+
+
+func _elegir(cand: Array, manejando: bool) -> Dictionary:
+	var cam := get_viewport().get_camera_3d()
+	var ojo := cam.global_position if cam else jugador.global_position
+	var fwd := -cam.global_transform.basis.z if cam else -jugador.global_transform.basis.z
+	var fwd_h := Vector2(fwd.x, fwd.z).normalized()
+	var mejor := {}
+	var mejor_s := 1e9
+	for c in cand:
+		var p: Vector3 = c["punto"]
+		var d := _dist_xz(jugador.global_position, p)
+		if d > float(c["radio"]):
+			continue
+		var s := d
+		if not manejando and d > 1.0:
+			var dir := Vector2(p.x - ojo.x, p.z - ojo.z).normalized()
+			var dot := fwd_h.dot(dir)
+			if dot < (-0.2 if c.get("suelto", false) else 0.35):
+				continue
+			s += (1.0 - dot) * (1.0 if c.get("suelto", false) else 3.0)
+		if s < mejor_s:
+			mejor_s = s
+			mejor = c
+	return mejor
+
+
+# ----- Recepción -----
+
+func _recibidos() -> int:
+	var n := 0
+	for pal in descarga.get("palets", []):
+		if is_instance_valid(pal) and pal.get_meta("recibido", false):
+			n += 1
+	return n
+
+
+func _recepcionar(pal: StaticBody3D) -> void:
+	var rem: int = pal.get_meta("remito")
+	_preguntar("PALET %s · Remito: %d cajas\nContá las cajas y mirá si alguna llegó rota o mojada." % [pal.get_meta("codigo"), rem],
+		["Conforme (%d cajas, todo bien)" % rem, "Faltan cajas", "Sobran cajas", "Hay cajas dañadas"],
+		_respuesta_recepcion.bind(pal))
+
+
+func _respuesta_recepcion(n: int, pal: StaticBody3D) -> void:
+	if not is_instance_valid(pal):
+		return
+	var real: String = pal.get_meta("novedad")
+	var resp: String = ["ok", "faltan", "sobran", "dañada"][n]
+	pal.set_meta("recibido", true)
+	var l := Label3D.new()
+	l.text = "RECIBIDO"
+	l.font_size = 56
+	l.pixel_size = 0.004
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.modulate = Color(0.4, 1.0, 0.5)
+	l.outline_size = 10
+	l.position = Vector3(0, float(pal.get_meta("alto")) + 0.35, 0)
+	pal.add_child(l)
+	if resp == real:
+		_sumar(1.5, "Recepción correcta (%s)" % ("conforme" if real == "ok" else real))
+	else:
+		descarga["errores"] = int(descarga.get("errores", 0)) + 1
+		var txt := {"ok": "estaba conforme", "faltan": "faltaban cajas", "sobran": "sobraban cajas", "dañada": "había una caja dañada"}
+		_sumar(-3.0, "Recepción mal: %s" % txt[real])
+	if _recibidos() >= descarga["palets"].size():
+		_toast("Todo recepcionado: firmale el remito al camionero", Color(0.94, 0.72, 0.29))
+
+
+func _firmar_remito() -> void:
+	if descarga.is_empty():
+		return
+	var d := 6.0 + (0.0 if descarga["atrasado"] else 3.0) - 2.0 * int(descarga.get("errores", 0))
+	_sumar(d, "Remito firmado: descarga %d cerrada" % descarga["id"])
+	var cam = portones[0]["camion"]
+	if cam:
+		cam.set_meta("salir", true)
+	var lista: Array = descarga["palets"]
+	descarga = {}
+	t_prox_descarga = 150.0
+	get_tree().create_timer(40.0).timeout.connect(func():
+		for p in lista:
+			if is_instance_valid(p) and _apoyado(p):
+				p.queue_free()
+	)
+
+
+func _preguntar(texto: String, opciones: Array, fn: Callable) -> void:
+	pregunta = {"opciones": opciones, "fn": fn}
+	var lineas: Array[String] = [texto, ""]
+	for i in opciones.size():
+		lineas.append("[%d] %s" % [i + 1, opciones[i]])
+	lineas.append("")
+	lineas.append("[Esc] después")
+	hud_pregunta.text = "\n".join(lineas)
+	hud_pregunta.get_parent().visible = true
+	jugador.set_physics_process(false)
+	jugador.velocity = Vector3.ZERO
+
+
+func _cerrar_pregunta() -> void:
+	pregunta = {}
+	hud_pregunta.get_parent().visible = false
+	jugador.set_physics_process(true)
 
 
 # Diálogos: los textos se editan en dialogos/dialogos.json
@@ -465,51 +616,32 @@ func _falta_en_pedido(loc: String) -> bool:
 
 # Animación (tosca a propósito): la caja sale del estante, viene a tus manos
 # y la apoyás en el palet. Mientras tanto no te movés.
-func _animar_caja(rack: String, letra: String, palet: StaticBody3D, i: int) -> void:
+func _animar_caja(rack: String, letra: String, c: Dictionary) -> void:
 	var base := _pos_ubicacion(rack, letra)
 	var nivel: float = [0.33, 1.33][rng.randi_range(0, 1)]
 	var desde := Vector3(base.x + 0.35, nivel + 0.18, base.z + rng.randf_range(-0.6, 0.6))
 	var caja := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.46, 0.29, 0.56)
+	bm.size = Vector3(c["w"], c["h"], c["d"])
 	caja.mesh = bm
-	caja.material_override = m_carton_a if i % 3 != 0 else m_carton_b
+	caja.material_override = m_heavy if c["pesada"] else m_carton_a
 	main.add_child(caja)
 	caja.global_position = desde
 	jugador.set_physics_process(false)
 	jugador.velocity = Vector3.ZERO
-	# Te das vuelta hacia el rack
 	var hacia := desde - jugador.global_position
 	var yaw_rack := atan2(-hacia.x, -hacia.z)
 	var t := create_tween()
 	t.tween_property(jugador, "rotation:y", jugador.rotation.y + wrapf(yaw_rack - jugador.rotation.y, -PI, PI), 0.25)
 	await t.finished
-	# Del estante a las manos
 	var adelante := -jugador.global_transform.basis.z
 	var manos := jugador.global_position + adelante * 0.45 + Vector3(0, 1.05, 0)
 	t = create_tween()
 	t.tween_property(caja, "global_position", manos, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(caja, "rotation:y", jugador.rotation.y, 0.45)
-	t.tween_interval(0.15)
-	await t.finished
-	# De las manos al lugar que le toca en el palet
-	var capa := i / 4
-	var k := i % 4
-	var sx := -0.3 if k % 2 == 0 else 0.3
-	var sz := -0.24 if k < 2 else 0.24
-	if palet == null or not is_instance_valid(palet):
-		caja.queue_free()
-		jugador.set_physics_process(true)
-		return
-	var destino := palet.to_global(Vector3(sx, 0.3 + 0.3 * capa, sz))
-	var medio := (caja.global_position + destino) / 2.0 + Vector3(0, 0.35, 0)
-	t = create_tween()
-	t.tween_property(caja, "global_position", medio, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	t.parallel().tween_property(caja, "rotation:y", palet.global_rotation.y + PI / 2.0, 0.5)
-	t.tween_property(caja, "global_position", destino, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	t.tween_interval(0.1)
 	await t.finished
 	caja.queue_free()
-	jugador.set_physics_process(true)
 
 
 # Flecha y cartel sobre cada ubicación que falta del pedido + carteles fijos
@@ -529,7 +661,12 @@ func _actualizar_marcadores(delta: float) -> void:
 			marcadores[loc] = _crear_marcador(it["rack"], it["letra"])
 		var m: Node3D = marcadores[loc]
 		var falta: int = it["cant"] - it["hechos"]
-		(m.get_meta("texto") as Label3D).text = "%s\n%d caja%s" % [loc, falta, "" if falta == 1 else "s"]
+		var txt := "%s\n%d caja%s" % [loc, falta, "" if falta == 1 else "s"]
+		if it["pesada"] and not it["oculta"]:
+			txt += " · HEAVY"
+		var lab := m.get_meta("texto") as Label3D
+		if lab.text != txt:
+			lab.text = txt
 		var flecha: Node3D = m.get_meta("flecha")
 		flecha.position.y = 2.75 + sin(Time.get_ticks_msec() / 250.0) * 0.08
 		flecha.rotation.y += delta * 2.0
@@ -540,9 +677,7 @@ func _crear_marcador(rack: String, letra: String) -> Node3D:
 	var m := Node3D.new()
 	add_child(m)
 	m.global_position = Vector3(base.x - 0.9, 0.0, base.z)
-	var verde := _emisivo(Color(0.25, 1.0, 0.45), 2.2)
-	verde.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	verde.albedo_color.a = 0.55
+	var verde := m_marcador
 	# Zona pintada en el piso, frente al módulo
 	_caja(m, Vector3(0.2, 0.015, 0), Vector3(1.5, 0.01, 2.3), verde)
 	# Flecha que gira y flota
@@ -554,7 +689,7 @@ func _crear_marcador(rack: String, letra: String) -> Node3D:
 	cm.bottom_radius = 0.0
 	cm.height = 0.4
 	cono.mesh = cm
-	cono.material_override = _emisivo(Color(0.25, 1.0, 0.45), 3.0)
+	cono.material_override = m_marcador_flecha
 	flecha.add_child(cono)
 	m.set_meta("flecha", flecha)
 	var l := Label3D.new()
@@ -600,26 +735,230 @@ func _tomar_vacio() -> void:
 
 
 func _tomar_caja(loc: String) -> void:
-	if animando_caja:
+	if animando_caja or estiba != null:
 		return
 	for it in pedido["items"]:
 		if it["loc"] == loc and it["hechos"] < it["cant"]:
 			animando_caja = true
-			await _animar_caja(it["rack"], it["letra"], palet_mano, pedido["cajas"].size())
+			var c := _datos_caja(it)
+			await _animar_caja(it["rack"], it["letra"], c)
 			animando_caja = false
 			if pedido.is_empty() or palet_mano == null:
+				jugador.set_physics_process(true)
 				return
-			it["hechos"] += 1
-			pedido["cajas"].append(it["letra"])
-			_agregar_caja_visual(palet_mano, pedido["cajas"].size() - 1)
-			_toast("Caja de %s cargada (%d/%d)" % [loc, pedido["cajas"].size(), pedido["total"]], Color(0.95, 0.94, 0.84))
-			if pedido["cajas"].size() >= pedido["total"]:
-				pedido["estado"] = "acondicionar"
-				_toast("Pedido completo: llevalo a la ENVOLVEDORA", Color(0.94, 0.72, 0.29))
-			_ajustar_colision()
+			if it["oculta"]:
+				it["oculta"] = false
+				_toast("¡Esta caja es HEAVY! Va abajo: sacá livianas si hace falta", Color(0.95, 0.6, 0.2))
+			_abrir_estiba([c])
 			return
 	pedido["errores"] += 1
 	_sumar(-2.0, "Error de picking: %s no está en el pedido" % loc)
+
+
+# Medidas de la caja según el producto de la ubicación
+func _datos_caja(it: Dictionary) -> Dictionary:
+	var c := {"loc": it["loc"], "pesada": it["pesada"], "nueva": true}
+	if it["pesada"]:
+		c["w"] = 0.42; c["d"] = 0.32; c["h"] = 0.24
+	else:
+		var grande: bool = (hash(it["loc"]) % 2) == 0
+		c["w"] = 0.56 if grande else 0.46
+		c["d"] = 0.40 if grande else 0.34
+		c["h"] = 0.32 if grande else 0.28
+	c["mat"] = 0 if (hash(it["loc"]) % 3) else 1
+	return c
+
+
+func _abrir_estiba(cajas: Array) -> void:
+	estiba = Node3D.new()
+	estiba.set_script(load("res://Estiba.gd"))
+	add_child(estiba)
+	jugador.process_mode = Node.PROCESS_MODE_DISABLED
+	hud_prompt.visible = false
+	estiba.connect("terminado", _fin_estiba)
+	estiba.call("iniciar", self, palet_mano, cajas)
+
+
+func _fin_estiba(colocadas: Array, caidas: Array) -> void:
+	estiba = null
+	jugador.process_mode = Node.PROCESS_MODE_INHERIT
+	jugador.set_physics_process(true)
+	if pedido.is_empty():
+		return
+	for e in colocadas:
+		if e.get("nueva", false):
+			e["nueva"] = false
+			_contar_caja(e["loc"], 1)
+	for c in caidas:
+		if c.get("nueva", false):
+			_sumar(-1.0, "Se cayó la caja de %s: buscá otra" % c["loc"])
+		else:
+			_contar_caja(c["loc"], -1)
+			_sumar(-1.0, "Se cayó la caja de %s" % c["loc"])
+	_ajustar_colision()
+
+
+func _contar_caja(loc: String, d: int) -> void:
+	for it in pedido["items"]:
+		if it["loc"] == loc:
+			it["hechos"] = clampi(it["hechos"] + d, 0, it["cant"])
+			break
+	if d > 0:
+		pedido["cajas"].append(loc)
+	else:
+		pedido["cajas"].erase(loc)
+	var n := 0
+	for it in pedido["items"]:
+		n += it["hechos"]
+	if d > 0:
+		_toast("Caja de %s estibada (%d/%d)" % [loc, n, pedido["total"]], Color(0.95, 0.94, 0.84))
+	if n >= pedido["total"] and pedido["estado"] == "preparar":
+		pedido["estado"] = "acondicionar"
+		_toast("Pedido completo: llevalo a la ENVOLVEDORA", Color(0.94, 0.72, 0.29))
+	elif n < pedido["total"] and pedido["estado"] == "acondicionar":
+		pedido["estado"] = "preparar"
+
+
+# ----- Llamadas desde Estiba.gd -----
+
+func caja_visual(p: StaticBody3D, e: Dictionary) -> MeshInstance3D:
+	var mat: Material = m_heavy if e["pesada"] else (m_carton_a if int(e["mat"]) == 0 else m_carton_b)
+	var c := _caja(p, Vector3(e["cx"], 0.15 + float(e["y0"]) + float(e["h"]) / 2.0, e["cz"]),
+		Vector3(e["w"], e["h"], e["d"]), mat)
+	c.rotation.y = -float(e["ang"])
+	c.set_meta("caja", true)
+	if e["pesada"]:
+		_sticker_heavy(c, float(e["h"]))
+	return c
+
+
+# Calco de HEAVY arriba y al costado (amarillo con letras negras)
+func _sticker_heavy(c: MeshInstance3D, h: float) -> void:
+	var fondo := _caja(c, Vector3(0, h / 2.0 + 0.003, 0), Vector3(0.24, 0.004, 0.12), m_amarillo)
+	fondo.set_meta("sticker", true)
+	var l := Label3D.new()
+	l.text = "HEAVY"
+	l.font_size = 48
+	l.pixel_size = 0.0032
+	l.modulate = Color(0.05, 0.05, 0.05)
+	l.outline_size = 0
+	l.rotation_degrees.x = -90.0
+	l.position = Vector3(0, h / 2.0 + 0.007, 0)
+	c.add_child(l)
+	var l2 := l.duplicate() as Label3D
+	l2.rotation_degrees = Vector3.ZERO
+	l2.position = Vector3(0, 0.0, 0.17)
+	l2.modulate = Color(0.95, 0.78, 0.1)
+	l2.outline_size = 8
+	c.add_child(l2)
+
+
+func marcar_aplastada(_p: StaticBody3D, e: Dictionary) -> void:
+	var n = e.get("nodo")
+	if is_instance_valid(n):
+		n.material_override = m_aplastada
+		n.scale.y = 0.85
+	_sumar(-1.0, "Aplastaste una caja liviana de %s" % e["loc"])
+
+
+func recalcular_palet(p: StaticBody3D) -> void:
+	var alto := 0.15
+	for e in p.get_meta("estiba", []):
+		alto = maxf(alto, 0.15 + float(e["y0"]) + float(e["h"]))
+	p.set_meta("alto", alto)
+	var cs: CollisionShape3D = p.get_node("Col")
+	(cs.shape as BoxShape3D).size = Vector3(1.2, alto, 1.0)
+	cs.position.y = alto / 2.0
+	_ajustar_colision()
+
+
+# Una caja se cae: cuerpo rígido que rebota en el piso
+func caja_cae(tr: Transform3D, c: Dictionary, empuje: Vector3) -> void:
+	var rb := RigidBody3D.new()
+	rb.mass = 18.0 if c["pesada"] else 6.0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(c["w"], c["h"], c["d"])
+	cs.shape = bs
+	rb.add_child(cs)
+	var mat: Material = m_heavy if c["pesada"] else (m_carton_a if int(c.get("mat", 0)) == 0 else m_carton_b)
+	var mi := _caja(rb, Vector3.ZERO, bs.size, mat)
+	if c["pesada"]:
+		_sticker_heavy(mi, float(c["h"]))
+	main.add_child(rb)
+	rb.global_transform = tr
+	rb.collision_mask = 1
+	rb.collision_layer = 0
+	rb.linear_velocity = empuje * 2.0 + Vector3(0, 0.6, 0)
+	rb.angular_velocity = Vector3(rng.randf_range(-3, 3), rng.randf_range(-2, 2), rng.randf_range(-3, 3))
+	cajas_sueltas.append(rb)
+	get_tree().create_timer(25.0).timeout.connect(func():
+		if is_instance_valid(rb):
+			cajas_sueltas.erase(rb)
+			rb.queue_free())
+
+
+# Física de la carga mientras empujás la paletera: si frenás, arrancás o
+# doblás fuerte, las cajas con riesgo se pueden caer (y las de arriba con ellas).
+func _mover_carga(delta: float) -> void:
+	if paletera == null or palet_mano == null or estiba != null or delta <= 0.0:
+		vel_paletera = Vector3.ZERO
+		if paletera:
+			pos_paletera = paletera.global_position
+			yaw_paletera = paletera.global_rotation.y
+		return
+	var pos := paletera.global_position
+	var v := (pos - pos_paletera) / delta
+	v.y = 0.0
+	var giro := absf(wrapf(paletera.global_rotation.y - yaw_paletera, -PI, PI)) / delta
+	var antes := vel_paletera.length()
+	pos_paletera = pos
+	yaw_paletera = paletera.global_rotation.y
+	vel_paletera = v
+	if v.length() > 15.0:
+		return   # teletransporte / primer cuadro
+	# Doblar rápido (fuerza lateral) o frenar en seco desde que venías corriendo
+	var lateral := v.length() * giro
+	var frenada := maxf(0.0, antes - v.length()) / delta if antes > 4.2 else 0.0
+	var intensidad := maxf(0.0, lateral - 3.0) / 3.0 + maxf(0.0, frenada - 20.0) / 25.0
+	if intensidad <= 0.0 or palet_mano.get_meta("envuelto", false):
+		return
+	var est: Array = palet_mano.get_meta("estiba", [])
+	for e in est.duplicate():
+		var r: float = e["riesgo"]
+		if r < 0.3:
+			continue
+		if rng.randf() < r * r * intensidad * delta * 3.0:
+			_tirar_caja(palet_mano, e, v)
+			return
+
+
+func _tirar_caja(p: StaticBody3D, e: Dictionary, v: Vector3) -> void:
+	var est: Array = p.get_meta("estiba")
+	var caen: Array = [e]
+	# Cascada: las que estaban apoyadas encima también se van
+	var i := 0
+	while i < caen.size():
+		var base: Dictionary = caen[i]
+		var top: float = float(base["y0"]) + float(base["h"])
+		for o in est:
+			if o in caen:
+				continue
+			if absf(float(o["y0"]) - top) < 0.03 and Vector2(o["cx"] - base["cx"], o["cz"] - base["cz"]).length() < 0.45:
+				caen.append(o)
+		i += 1
+	for c in caen:
+		est.erase(c)
+		var n = c.get("nodo")
+		var tr := p.global_transform * Transform3D(Basis(Vector3.UP, -float(c["ang"])), Vector3(c["cx"], 0.15 + float(c["y0"]) + float(c["h"]) / 2.0, c["cz"]))
+		if is_instance_valid(n):
+			tr = n.global_transform
+			n.queue_free()
+		caja_cae(tr, c, -v * 0.4 + p.global_transform.basis * Vector3(signf(float(c["cx"])), 0, signf(float(c["cz"]))) * 0.5)
+		if not pedido.is_empty() and p == pedido["palet"]:
+			_contar_caja(c["loc"], -1)
+	recalcular_palet(p)
+	_sumar(-2.0 * caen.size(), "Se te cayó la carga (%d caja%s): volvé a buscarla" % [caen.size(), "" if caen.size() == 1 else "s"])
 
 
 func _hablar_chofer(ch: Node = null) -> void:
@@ -649,7 +988,31 @@ func _iniciar_minijuego() -> void:
 	jugador.process_mode = Node.PROCESS_MODE_DISABLED
 	hud_prompt.visible = false
 	minijuego.connect("terminado", _fin_minijuego)
-	minijuego.call("iniciar", pedido["cajas"].duplicate())
+	minijuego.call("iniciar_film", _puntaje_estiba(pedido["palet"]))
+
+
+# Nota de la estiba: HEAVY abajo, nada aplastado, derecho, bien apoyado y compacto
+func _puntaje_estiba(p) -> float:
+	if p == null or not is_instance_valid(p):
+		return 0.5
+	var est: Array = p.get_meta("estiba", [])
+	if est.is_empty():
+		return 0.5
+	var s := 1.0
+	var max_liviana := 99.0
+	for e in est:
+		if not e["pesada"]:
+			max_liviana = minf(max_liviana, float(e["y0"]))
+	for e in est:
+		s -= float(e["riesgo"]) * 0.25
+		if e.get("aplastada", false):
+			s -= 0.15
+		if e["pesada"] and float(e["y0"]) > max_liviana + 0.02:
+			s -= 0.1      # HEAVY arriba de una liviana (aunque no la pise)
+	var alto := float(p.get_meta("alto", 0.5)) - 0.15
+	if alto > 0.95:
+		s -= 0.1      # torre: podías repartir mejor
+	return clampf(s, 0.0, 1.0)
 
 
 func _fin_minijuego(armado: float, film: float) -> void:
@@ -662,13 +1025,8 @@ func _fin_minijuego(armado: float, film: float) -> void:
 	pedido["estado"] = "cargar"
 	var pal: StaticBody3D = pedido["palet"]
 	if is_instance_valid(pal):
-		# Si la estiba quedó mal, las cajas quedan torcidas
-		if armado < 0.55:
-			for c in pal.get_children():
-				if c.has_meta("caja"):
-					c.rotation_degrees.y = rng.randf_range(-12.0, 12.0)
-					c.position.x += rng.randf_range(-0.05, 0.05)
 		_envolver(pal, film)
+		pal.set_meta("envuelto", true)
 	_toast("Palet listo: cargalo en el camión del PORTÓN 2", Color(0.94, 0.72, 0.29))
 
 
@@ -1249,14 +1607,14 @@ func _camion_llego(cam: Node3D) -> void:
 	ch.visible = true
 	if int(cam.get_meta("porton")) == 0 and not descarga.is_empty():
 		# Carga para bajar: 4 palets en dos filas
-		var tipos := [0, 1, 2, 0]
 		var k := 0
 		for fila in [1.2, 2.4]:
 			for sx in [-0.65, 0.65]:
-				var pal := _crear_palet(Vector3.ZERO, 0.0, tipos[k], rng.randi_range(2, 4))
+				var pal := _crear_palet(Vector3.ZERO, 0.0, 0, rng.randi_range(2, 3))
 				main.add_child(pal)
 				pal.global_position = cam.to_global(Vector3(sx, 0.2, fila))
 				pal.set_meta("descarga", descarga["id"])
+				_preparar_remito(pal, k)
 				descarga["palets"].append(pal)
 				k += 1
 		descarga["estado"] = "bajando"
@@ -1265,6 +1623,46 @@ func _camion_llego(cam: Node3D) -> void:
 		_toast("El camión del PORTÓN 1 está listo para descargar", Color(0.94, 0.72, 0.29))
 	else:
 		_toast("El camión de expedición espera en el PORTÓN 2", Color(0.94, 0.72, 0.29))
+
+
+# Cada palet trae un remito; a veces la realidad no coincide
+func _preparar_remito(pal: StaticBody3D, k: int) -> void:
+	var cajas: Array = []
+	for c in pal.get_children():
+		if c is MeshInstance3D and c.position.y > 0.2:
+			cajas.append(c)
+	var rem := cajas.size()
+	var novedad := "ok"
+	var r := rng.randf()
+	if r < 0.22 and rem > 0:
+		novedad = "faltan"
+		var n := rng.randi_range(1, 2)
+		# Las de arriba, para que se pueda ver
+		cajas.sort_custom(func(a, b): return a.position.y > b.position.y)
+		for i in n:
+			cajas[i].queue_free()
+	elif r < 0.36:
+		novedad = "sobran"
+		var top: float = 0.15 + 0.3 * (rem / 4)
+		var extra := _caja(pal, Vector3(rng.randf_range(-0.25, 0.25), top + 0.15, rng.randf_range(-0.2, 0.2)), Vector3(0.56, 0.29, 0.46), m_carton_b)
+		extra.rotation.y = rng.randf_range(-0.3, 0.3)
+	elif r < 0.52:
+		novedad = "dañada"
+		var c: MeshInstance3D = cajas[rng.randi_range(0, cajas.size() - 1)]
+		c.material_override = m_mojada
+		c.scale = Vector3(1.0, 0.82, 0.95)
+		c.rotation.z = 0.08
+	pal.set_meta("remito", rem)
+	pal.set_meta("novedad", novedad)
+	pal.set_meta("codigo", "%d-%d" % [4400 + descarga["id"], k + 1])
+	var l := Label3D.new()
+	l.text = "REMITO %s\n%d cajas" % [pal.get_meta("codigo"), rem]
+	l.font_size = 30
+	l.pixel_size = 0.003
+	l.modulate = Color(0.1, 0.07, 0.04)
+	l.outline_size = 0
+	l.position = Vector3(0, 0.07, 0.52)
+	pal.add_child(l)
 
 
 func _revisar_camiones_salida() -> void:
@@ -1573,15 +1971,31 @@ func _crear_hud() -> void:
 	capa.add_child(hud_toast)
 
 	hud_prompt = _label("", 22, Color(0.94, 0.72, 0.29))
-	hud_prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hud_prompt.offset_left = -400
-	hud_prompt.offset_right = 400
-	hud_prompt.offset_top = -255
-	hud_prompt.offset_bottom = -215
+	hud_prompt.set_anchors_preset(Control.PRESET_CENTER)
+	hud_prompt.offset_left = -420
+	hud_prompt.offset_right = 420
+	hud_prompt.offset_top = 34
+	hud_prompt.offset_bottom = 74
 	hud_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_prompt.add_theme_constant_override("outline_size", 5)
 	hud_prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	capa.add_child(hud_prompt)
+	var pp := PanelContainer.new()
+	pp.set_anchors_preset(Control.PRESET_CENTER)
+	pp.offset_left = -330
+	pp.offset_right = 330
+	pp.offset_top = -40
+	pp.offset_bottom = 170
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.03, 0.04, 0.88)
+	sb.border_color = Color(0.94, 0.72, 0.29)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(16)
+	pp.add_theme_stylebox_override("panel", sb)
+	pp.visible = false
+	hud_pregunta = _label("", 20, Color(0.95, 0.94, 0.84))
+	pp.add_child(hud_pregunta)
+	capa.add_child(pp)
 
 	var ayuda := _label("F paletera | G enganchar palet | Q interactuar", 14, Color(0.95, 0.94, 0.84))
 	ayuda.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -1639,8 +2053,9 @@ func _actualizar_hud(delta: float) -> void:
 		lineas.append(" [%s] paletera + palet vacío" % ("x" if tiene else " "))
 		for it in pedido["items"]:
 			var ok: bool = it["hechos"] >= it["cant"]
-			lineas.append(" [%s] %s  (%s)   %d/%d" % ["x" if ok else " ", it["loc"], PASILLO_DE[it["rack"]], it["hechos"], it["cant"]])
-		lineas.append(" [%s] acondicionar (envolvedora)" % ("x" if pedido["estado"] == "cargar" else " "))
+			var tag := "  HEAVY" if it["pesada"] and not it["oculta"] else ""
+			lineas.append(" [%s] %s  (%s)   %d/%d%s" % ["x" if ok else " ", it["loc"], PASILLO_DE[it["rack"]], it["hechos"], it["cant"], tag])
+		lineas.append(" [%s] film en la envolvedora" % ("x" if pedido["estado"] == "cargar" else " "))
 		lineas.append(" [ ] cargar en PORTÓN 2")
 	if not descarga.is_empty():
 		lineas.append("")
@@ -1648,8 +2063,14 @@ func _actualizar_hud(delta: float) -> void:
 			lineas.append("DESCARGA: camión llegando al PORTÓN 1")
 		else:
 			lineas.append("DESCARGA PORTÓN 1   %s" % _reloj(descarga["tiempo"], LIMITE_DESCARGA))
-			lineas.append(" palets en RECEPCIÓN  %d/%d" % [descarga.get("en_zona", 0), descarga["palets"].size()])
-	hud_tareas.text = "\n".join(lineas)
+			var tot: int = descarga["palets"].size()
+			lineas.append(" [%s] bajar palets a RECEPCIÓN  %d/%d" % ["x" if descarga.get("en_zona", 0) >= tot else " ", descarga.get("en_zona", 0), tot])
+			lineas.append(" [%s] recepcionar (contar y revisar)  %d/%d" % ["x" if _recibidos() >= tot else " ", _recibidos(), tot])
+			lineas.append(" [ ] firmar el remito con el camionero")
+	var txt_t := "\n".join(lineas)
+	if txt_t != tareas_previo:
+		tareas_previo = txt_t
+		hud_tareas.text = txt_t
 	var panel: ColorRect = hud_tareas.get_meta("panel")
 	panel.size.y = 100.0 + 21.0 * lineas.size()
 
@@ -1659,7 +2080,7 @@ func _actualizar_hud(delta: float) -> void:
 		hud_toast.modulate.a = clampf(toast_t, 0.0, 1.0)
 
 	# Qué podés hacer acá
-	if minijuego == null:
+	if minijuego == null and estiba == null:
 		var acc := _accion_q()
 		var txt: String = acc.get("texto", "")
 		if txt == "" and not _manejando():
@@ -1669,8 +2090,10 @@ func _actualizar_hud(delta: float) -> void:
 				txt = "[G] enganchar palet"
 			elif paletera and palet_mano:
 				txt = "[G] soltar palet   [F] soltar paletera"
-		hud_prompt.text = txt
-		hud_prompt.visible = txt != ""
+		if txt != prompt_previo:
+			prompt_previo = txt
+			hud_prompt.text = txt
+		hud_prompt.visible = txt != "" and pregunta.is_empty()
 
 
 # ======================================================================
@@ -1723,6 +2146,13 @@ func _materiales() -> void:
 	m_jean = _mat(Color(0.18, 0.24, 0.38), 0.9)
 	m_camisa = _mat(Color(0.55, 0.15, 0.12), 0.9)
 	m_gorra = _mat(Color(0.1, 0.2, 0.45), 0.8)
+	m_heavy = _mat(Color(0.42, 0.3, 0.2), 0.9)
+	m_aplastada = _mat(Color(0.35, 0.25, 0.17), 1.0)
+	m_mojada = _mat(Color(0.3, 0.22, 0.14), 0.4)
+	m_marcador = _emisivo(Color(0.25, 1.0, 0.45), 2.2)
+	m_marcador.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m_marcador.albedo_color.a = 0.55
+	m_marcador_flecha = _emisivo(Color(0.25, 1.0, 0.45), 3.0)
 	m_humo = StandardMaterial3D.new()
 	m_humo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m_humo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
