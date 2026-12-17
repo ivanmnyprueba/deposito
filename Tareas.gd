@@ -74,6 +74,8 @@ var m_mojada: StandardMaterial3D
 var m_marcador: StandardMaterial3D
 var m_marcador_flecha: StandardMaterial3D
 var prompt_previo := ""
+var pos_segura := Vector3.ZERO
+var t_segura := 0.0
 var tareas_previo := ""
 const PASILLO_DE := {"R1": "pasillo 2", "R2": "pasillo 3"}
 
@@ -158,6 +160,7 @@ func _process(delta: float) -> void:
 	_animar_portones(delta)
 	_animar_choferes(delta)
 	_mover_carga(delta)
+	_red_de_seguridad(delta)
 	if minijuego == null:
 		_programar(delta)
 		_revisar_pedido(delta)
@@ -209,6 +212,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			var acc := _accion_q()
 			if not acc.is_empty():
 				(acc["fn"] as Callable).call()
+
+
+# Si por algún bug atravesás el piso, volvés al último lugar firme
+func _red_de_seguridad(delta: float) -> void:
+	if _manejando() or jugador.process_mode == Node.PROCESS_MODE_DISABLED:
+		return
+	t_segura -= delta
+	if t_segura <= 0.0 and jugador.is_on_floor() and jugador.global_position.y > -0.5:
+		t_segura = 0.5
+		pos_segura = jugador.global_position
+	if jugador.global_position.y < -3.0 and pos_segura != Vector3.ZERO:
+		jugador.global_position = pos_segura + Vector3(0, 0.4, 0)
+		jugador.velocity = Vector3.ZERO
 
 
 func _manejando() -> bool:
@@ -1039,6 +1055,7 @@ func _crear_paletera(pos: Vector3, giro: float, nombre: String) -> StaticBody3D:
 	p.position = pos
 	p.rotation_degrees.y = giro
 	p.name = "Paletera" + nombre
+	p.add_to_group("no_unir")   # se mueve: que el Optimizador no la junte con el piso
 	main.add_child(p)
 	# Uñas (horquillas) hacia -Z
 	for sx in [-0.21, 0.21]:
