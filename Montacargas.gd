@@ -45,6 +45,13 @@ var ruedas_tras: Array[Node3D] = []
 var ruedas_giro: Array[Node3D] = []
 var volante: Node3D
 var cam_base := Vector3(0, 1.55, 0.5)
+# Cámara en tercera persona (C): brazo con resorte que no atraviesa paredes
+const DIST_TERCERA := 5.2
+var tercera := false
+var pivote3: Node3D
+var brazo3: SpringArm3D
+var camara3: Camera3D
+var conductor: Node3D
 
 # Sonido del motor y la alarma de retroceso (se generan por código)
 var audio: AudioStreamPlayer
@@ -80,7 +87,7 @@ func _process(delta: float) -> void:
 		aviso.visible = true
 		var kmh := absf(vel) * 3.6
 		var modo := "  PRECISIÓN" if Input.is_physical_key_pressed(KEY_SHIFT) else ""
-		aviso.text = "%d km/h  ·  horquillas %.2f m%s\nMouse dirige | W acelera | S frena/atrás | Shift precisión | Espacio freno | R/F horquillas | E bajarte" % [roundi(kmh), altura, modo]
+		aviso.text = "%d km/h  ·  horquillas %.2f m%s\nMouse dirige | W acelera | S frena/atrás | Shift precisión | Espacio freno | R/F horquillas | C cámara | E bajarte" % [roundi(kmh), altura, modo]
 	elif _cerca():
 		aviso.visible = true
 		aviso.text = "[E] subir al montacargas"
@@ -100,6 +107,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_subir()
 	if not conduciendo:
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C:
+		tercera = not tercera
+		_aplicar_camara()
 	# Mientras manejás, el jugador está apagado: acá manejamos mouse y Esc
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -242,6 +252,27 @@ func _mover_camara(delta: float) -> void:
 	camara.position = cam_base + Vector3(sin(t_vib * 53.0) * vib * 0.5, sin(t_vib * 71.0) * vib, 0.0)
 	camara.rotation = Vector3(mira_pitch + cabeceo, mira_yaw, rolido)
 	camara.fov = lerpf(camara.fov, 75.0 + absf(vel) * 1.2, 3.0 * delta)
+	if tercera:
+		# En tercera persona la vista orbita alrededor del montacargas
+		pivote3.rotation = Vector3(mira_pitch - 0.32, mira_yaw, 0.0)
+		brazo3.clear_excluded_objects()
+		brazo3.add_excluded_object(get_rid())
+		for c in carro.get_children():
+			if c is CollisionObject3D:
+				brazo3.add_excluded_object(c.get_rid())
+		camara3.fov = lerpf(camara3.fov, 70.0 + absf(vel) * 1.5, 3.0 * delta)
+
+
+func _aplicar_camara() -> void:
+	if not conduciendo:
+		conductor.visible = false
+		return
+	conductor.visible = tercera
+	if tercera:
+		mira_pitch = clampf(mira_pitch, deg_to_rad(-40.0), deg_to_rad(35.0))
+		camara3.current = true
+	else:
+		camara.current = true
 
 
 func _cerca() -> bool:
@@ -257,6 +288,7 @@ func _subir() -> void:
 	mira_pitch = 0.0
 	camara.rotation = Vector3.ZERO
 	camara.current = true
+	_aplicar_camara()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if audio and not audio.playing:
 		audio.play()
@@ -267,6 +299,7 @@ func _bajar() -> void:
 	conduciendo = false
 	vel = 0.0
 	vel_horq = 0.0
+	_aplicar_camara()
 	if audio:
 		audio.stop()
 		audio_pb = null
@@ -336,7 +369,7 @@ func _mat(color: Color, rugosidad := 0.8) -> StandardMaterial3D:
 	return m
 
 
-func _caja(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> void:
+func _caja(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = tam
@@ -344,6 +377,7 @@ func _caja(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> void:
 	mi.material_override = mat
 	mi.position = pos
 	padre.add_child(mi)
+	return mi
 
 
 func _rueda(padre: Node3D, radio: float) -> Node3D:
@@ -469,10 +503,48 @@ func _armar() -> void:
 	camara.fov = 75.0
 	add_child(camara)
 
+	# Rig de tercera persona
+	pivote3 = Node3D.new()
+	pivote3.position = Vector3(0, 1.7, 0.35)
+	add_child(pivote3)
+	brazo3 = SpringArm3D.new()
+	brazo3.spring_length = DIST_TERCERA
+	brazo3.margin = 0.25
+	brazo3.collision_mask = 1
+	var esfera := SphereShape3D.new()
+	esfera.radius = 0.25
+	brazo3.shape = esfera
+	pivote3.add_child(brazo3)
+	camara3 = Camera3D.new()
+	camara3.fov = 70.0
+	brazo3.add_child(camara3)
+	_armar_conductor()
+
 	# Letras
 	_cartel("HANGCHA", Vector3(0, 0.7, 1.62), 0.0, Color(0.95, 0.5, 0.1))
 	_cartel("HANGCHA", Vector3(0.56, 0.6, 0.35), 90.0, Color(0.1, 0.1, 0.1))
 	_cartel("HANGCHA", Vector3(-0.56, 0.6, 0.35), -90.0, Color(0.1, 0.1, 0.1))
+
+
+# Operario sentado (solo se ve en tercera persona)
+func _armar_conductor() -> void:
+	conductor = Node3D.new()
+	conductor.visible = false
+	add_child(conductor)
+	var ropa := _mat(Color(0.12, 0.16, 0.26), 0.9)
+	var chaleco := _mat(Color(0.85, 0.9, 0.1), 0.6)
+	var piel := _mat(Color(0.78, 0.6, 0.48), 0.8)
+	var casco := _mat(Color(0.95, 0.95, 0.92), 0.4)
+	_caja(conductor, Vector3(0, 1.32, 0.55), Vector3(0.42, 0.55, 0.26), ropa)        # torso
+	_caja(conductor, Vector3(0, 1.36, 0.55), Vector3(0.44, 0.4, 0.28), chaleco)      # chaleco
+	_caja(conductor, Vector3(0, 1.72, 0.52), Vector3(0.2, 0.24, 0.22), piel)          # cabeza
+	_caja(conductor, Vector3(0, 1.87, 0.52), Vector3(0.25, 0.08, 0.27), casco)        # casco
+	for sx in [-0.12, 0.12]:
+		_caja(conductor, Vector3(sx, 1.05, 0.3), Vector3(0.15, 0.14, 0.45), ropa)     # muslos
+		_caja(conductor, Vector3(sx, 0.8, 0.08), Vector3(0.13, 0.45, 0.13), ropa)     # piernas
+	for sx in [-0.26, 0.26]:
+		var brazo := _caja(conductor, Vector3(sx * 0.8, 1.38, 0.22), Vector3(0.1, 0.1, 0.48), ropa)
+		brazo.rotation_degrees.x = 18.0
 
 
 func _crear_aviso() -> void:

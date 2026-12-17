@@ -1,0 +1,72 @@
+{
+	"_COMO_EDITAR": [
+		"Cada clave es una conversación. Su valor es una lista de líneas.",
+		"Línea: {\"quien\": \"Nombre\", \"texto\": \"Lo que dice\"}.",
+		"Opcional en una línea: \"opciones\": [{\"texto\": \"Lo que elegís\", \"ir\": \"otra_conversacion\"}] (máx. 4, se eligen con 1-4).",
+		"Opcional: \"marcar\": \"nombre_de_marca\" guarda que eso pasó; \"si\": \"marca\" muestra la línea solo si la marca existe; \"si_no\": \"marca\" solo si NO existe.",
+		"Opcional: \"ir\": \"otra_conversacion\" salta al final de la línea.",
+		"Para que una conversación diga algo distinto cada vez: {\"variantes\": [[...líneas...], [...líneas...]]}.",
+		"Las conversaciones que empiezan con _ se ignoran (como esta)."
+	],
+
+	"inicio": [
+		{"quien": "Supervisor (radio)", "texto": "Rebelese, ¿me copiás? Habla Morales, del turno tarde."},
+		{"quien": "Supervisor (radio)", "texto": "Te quedás solo con el operario hasta las seis. Pedidos por el portón 2, descargas por el portón 1."},
+		{"quien": "Supervisor (radio)", "texto": "Y ojo con la ubicación A-14-03. El sistema dice 48 y hay 46. Mañana me lo explicás.",
+		 "opciones": [
+			{"texto": "Copiado, jefe.", "ir": "inicio_ok"},
+			{"texto": "¿Y quién contó por última vez?", "ir": "inicio_pregunta"}
+		 ]}
+	],
+	"inicio_ok": [
+		{"quien": "Supervisor (radio)", "texto": "Bien. Si escuchás algo raro en el pasillo 3, no es nada. Cambio y fuera.", "marcar": "intro_hecha"}
+	],
+	"inicio_pregunta": [
+		{"quien": "Supervisor (radio)", "texto": "...El del turno noche anterior. Renunció el martes."},
+		{"quien": "Supervisor (radio)", "texto": "No dejó nota. Cambio y fuera.", "marcar": "intro_hecha"}
+	],
+
+	"operario": [
+		{"quien": "Operario", "si_no": "hablo_operario", "texto": "...", "marcar": "hablo_operario"},
+		{"quien": "Operario", "si_no": "hablo_operario2", "texto": "Vos sos el nuevo. Yo estoy contando las cajas de los pasillos.", "marcar": "hablo_operario2",
+		 "opciones": [
+			{"texto": "¿Faltan cajas?", "ir": "operario_cajas"},
+			{"texto": "Nada, seguí nomás.", "ir": "operario_chau"}
+		 ]},
+		{"quien": "Operario", "si": "hablo_operario2", "texto": "Cuarenta y seis. Siempre cuarenta y seis."}
+	],
+	"operario_cajas": [
+		{"quien": "Operario", "texto": "Nunca faltan. Sobran. Lo que pasa es que nadie las ve entrar."},
+		{"quien": "Operario", "texto": "Andá a trabajar, que te miran."}
+	],
+	"operario_chau": [
+		{"quien": "Operario", "texto": "Eso. Seguí nomás."}
+	],
+
+	"camionero": {"variantes": [
+		[{"quien": "Camionero", "texto": "¿Tenés fuego? Ah no, ya tengo."}],
+		[{"quien": "Camionero", "texto": "Dale que me quiero ir a Rivera antes de que amanezca."}],
+		[{"quien": "Camionero", "texto": "Este depósito de noche me da cosa, ¿viste?"},
+		 {"quien": "Camionero", "texto": "La otra vez vi a uno parado al fondo del pasillo. No se movía."}],
+		[{"quien": "Camionero", "texto": "El otro operario no me saluda nunca."}],
+		[{"quien": "Camionero", "texto": "Cuidado con la paletera, que la última vez me rayaron el camión."}],
+		[{"quien": "Camionero", "texto": "Firmame el remito cuando termines."}]
+	]},
+
+	"pedido_nuevo": [
+		{"quien": "Sistema", "si_no": "primer_pedido", "texto": "Entró un pedido. Agarrá una paletera (F), cargá un palet vacío (Q) y recorré las ubicaciones del pedido.", "marcar": "primer_pedido"}
+	],
+	"camion_llega": [
+		{"quien": "Sistema", "si_no": "primer_camion", "texto": "Llegó un camión al portón 1. Abrí el portón con la botonera (Q) y bajá los palets a RECEPCIÓN.", "marcar": "primer_camion"}
+	],
+
+	"atardecer": [
+		{"quien": "Radio", "texto": "Se está haciendo de noche. Los camioneros se ponen nerviosos cuando oscurece."}
+	],
+	"anochecer": [
+		{"quien": "Tu cabeza", "texto": "Medianoche. El depósito hace ruidos que de día no hace."}
+	],
+	"amanecer": [
+		{"quien": "Supervisor (radio)", "texto": "Son las seis. Sobreviviste al turno. ¿Cuánto da A-14-03?"}
+	]
+}

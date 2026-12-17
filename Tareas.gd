@@ -120,6 +120,7 @@ func _ready() -> void:
 	paleteras.append(_crear_paletera(Vector3(10.05, 0.0, -4.4), 0.0, "2"))
 	listo = true
 	_toast("Turno noche: atento a los pedidos y a los camiones", Color(0.95, 0.94, 0.84))
+	get_tree().create_timer(2.5).timeout.connect(_dialogo.bind("inicio", null))
 
 
 # ======================================================================
@@ -234,6 +235,7 @@ func _nuevo_pedido() -> void:
 	}
 	_llamar_camion(1)
 	_toast("Nuevo PEDIDO %04d: %d cajas, sale por PORTÓN 2" % [n_pedido, total], Color(0.94, 0.72, 0.29))
+	_dialogo("pedido_nuevo", null)
 
 
 func _nueva_descarga() -> void:
@@ -241,6 +243,7 @@ func _nueva_descarga() -> void:
 	descarga = {"id": n_descarga, "palets": [], "tiempo": 0.0, "estado": "esperando", "atrasado": false}
 	_llamar_camion(0)
 	_toast("Llega un camión al PORTÓN 1: descargar a RECEPCIÓN", Color(0.94, 0.72, 0.29))
+	_dialogo("camion_llega", null)
 
 
 # ----- Pedido -----
@@ -391,8 +394,20 @@ func _accion_q() -> Dictionary:
 		if cam and cam.get_meta("estado") == "estacionado":
 			var ch: Node3D = cam.get_meta("chofer")
 			if ch.visible and pos.distance_to(ch.global_position) < 2.2:
-				return {"texto": "[Q] hablar con el camionero", "fn": _hablar_chofer}
+				return {"texto": "[Q] hablar con el camionero", "fn": _hablar_chofer.bind(ch)}
+
+	# Operario (NPC)
+	var npc := main.get_node_or_null("Untitled") as Node3D
+	if npc and _dist_xz(pos, npc.global_position) < 1.9:
+		return {"texto": "[Q] hablar con el operario", "fn": _dialogo.bind("operario", npc)}
 	return {}
+
+
+# Diálogos: los textos se editan en dialogos/dialogos.json
+func _dialogo(id: String, quien: Node) -> void:
+	var dlg = main.get_node_or_null("Dialogos")
+	if dlg and dlg.existe(id):
+		dlg.iniciar(id, quien)
 
 
 func _dist_xz(a: Vector3, b: Vector3) -> float:
@@ -435,7 +450,11 @@ func _tomar_caja(loc: String) -> void:
 	_sumar(-2.0, "Error de picking: %s no está en el pedido" % loc)
 
 
-func _hablar_chofer() -> void:
+func _hablar_chofer(ch: Node = null) -> void:
+	var dlg = main.get_node_or_null("Dialogos")
+	if dlg and dlg.existe("camionero"):
+		dlg.iniciar("camionero", ch)
+		return
 	var frases := [
 		"«¿Tenés fuego? Ah no, ya tengo.»",
 		"«Dale que me quiero ir a Rivera antes de que amanezca.»",

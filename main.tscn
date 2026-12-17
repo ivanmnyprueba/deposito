@@ -6,6 +6,8 @@
 [ext_resource type="PackedScene" uid="uid://d248l1rqt3k1o" path="res://character/Untitled.glb" id="4_1bvp3"]
 [ext_resource type="Script" path="res://NPC.gd" id="5_npc"]
 [ext_resource type="Script" path="res://Tareas.gd" id="6_tareas"]
+[ext_resource type="Script" path="res://Dialogos.gd" id="7_dialogos"]
+[ext_resource type="Script" path="res://Ciclo.gd" id="8_ciclo"]
 
 [node name="Main" type="Node3D" unique_id=1898310302]
 script = ExtResource("1")
@@ -22,3 +24,9 @@ script = ExtResource("5_npc")
 
 [node name="Tareas" type="Node3D" parent="." unique_id=771203455]
 script = ExtResource("6_tareas")
+
+[node name="Dialogos" type="CanvasLayer" parent="."]
+script = ExtResource("7_dialogos")
+
+[node name="Ciclo" type="Node3D" parent="."]
+script = ExtResource("8_ciclo")
