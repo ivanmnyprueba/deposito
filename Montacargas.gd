@@ -209,12 +209,12 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 	else:
 		velocity.y -= gravedad * delta
-	var vel_antes := vel
+	var vel_choque := vel
 	move_and_slide()
 	# Si choca contra algo destruible o empujable, lo rompe o lo empuja y sigue (con menos velocidad)
-	var conserva := _golpes(vel_antes)
+	var conserva := _golpes(vel_choque)
 	if conserva >= 0.0:
-		vel = vel_antes * conserva
+		vel = vel_choque * conserva
 	else:
 		# Si choca contra algo, la velocidad real baja y el montacargas frena (con un golpe)
 		var real := get_real_velocity().dot(adelante)

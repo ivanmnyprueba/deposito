@@ -86,6 +86,8 @@ func _bajo_excluido(n: Node) -> bool:
 	while x and x != main:
 		if excluir.has(x):
 			return true
+		if x.has_meta("dest"):
+			return true   # lo destruible conserva sus cajas sueltas
 		if x is CharacterBody3D or x is AnimatableBody3D or x is RigidBody3D:
 			return true
 		x = x.get_parent()
@@ -98,7 +100,12 @@ func _juntar_mallas() -> void:
 	for mi in _candidatas():
 		var g := mi.global_transform
 		var celda := Vector2i(floori(g.origin.x / CELDA), floori(g.origin.z / CELDA))
-		var clave := [mi.material_override, celda, mi.cast_shadow]
+		# Las piezas de un rack se juntan por rack (para que cada uno pueda caerse solo)
+		var rack: Node = null
+		if mi.get_parent() != null and mi.get_parent().has_meta("rack_raiz"):
+			rack = mi.get_parent()
+			celda = Vector2i.ZERO
+		var clave := [mi.material_override, celda, mi.cast_shadow, rack, mi.has_meta("carga")]
 		if not grupos.has(clave):
 			grupos[clave] = []
 		grupos[clave].append(mi)
@@ -114,15 +121,22 @@ func _juntar_mallas() -> void:
 			despues += 1
 			continue
 		var st := SurfaceTool.new()
+		var rack_raiz: Node3D = clave[3]
 		for mi: MeshInstance3D in lista:
+			var tf := mi.transform if rack_raiz != null else mi.global_transform
 			for s in mi.mesh.get_surface_count():
-				st.append_from(mi.mesh, s, mi.global_transform)
+				st.append_from(mi.mesh, s, tf)
 		var malla := st.commit()
 		var nuevo := MeshInstance3D.new()
 		nuevo.mesh = malla
 		nuevo.material_override = clave[0]
 		nuevo.cast_shadow = clave[2]
-		raiz.add_child(nuevo)
+		if rack_raiz != null:
+			rack_raiz.add_child(nuevo)
+			if clave[4]:
+				nuevo.set_meta("carga", true)
+		else:
+			raiz.add_child(nuevo)
 		for mi: MeshInstance3D in lista:
 			mi.queue_free()
 		despues += 1

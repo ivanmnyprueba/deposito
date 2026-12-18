@@ -106,7 +106,7 @@ func _romper(cuerpo: Node, tipo: String, vel: Vector3, punto: Vector3) -> void:
 		"rack":
 			_colapsar_rack(cuerpo as StaticBody3D, vel)
 		"npc":
-			_desmembrar(cuerpo as StaticBody3D, vel)
+			_desmembrar(cuerpo, vel)
 		_:
 			var visuales := _visuales_de(cuerpo)
 			_apagar(cuerpo)
@@ -244,7 +244,7 @@ func _fragmentar(visuales: Array, vel: Vector3, punto: Vector3) -> void:
 	var lista := []
 	for v in visuales:
 		var m := v as MeshInstance3D
-		if m == null or not (m.mesh is BoxMesh) or not m.is_inside_tree():
+		if m == null or m.mesh == null or not m.is_inside_tree():
 			continue
 		# Lo transparente (film) no se rompe, salvo el vidrio
 		var mat := m.material_override
@@ -252,7 +252,15 @@ func _fragmentar(visuales: Array, vel: Vector3, punto: Vector3) -> void:
 			if not m.has_meta("vidrio"):
 				continue
 		var tf := m.global_transform
-		var tam_real: Vector3 = (m.mesh as BoxMesh).size
+		# Cajas normales, o mallas unidas por el Optimizador (usamos su caja envolvente)
+		var tam_real: Vector3
+		var desvio := Vector3.ZERO
+		if m.mesh is BoxMesh:
+			tam_real = (m.mesh as BoxMesh).size
+		else:
+			var ab := m.mesh.get_aabb()
+			tam_real = ab.size
+			desvio = ab.get_center()
 		var escala := tf.basis.get_scale()
 		var base := tf.basis.orthonormalized()
 		var n := Vector3i(1, 1, 1)
@@ -266,7 +274,7 @@ func _fragmentar(visuales: Array, vel: Vector3, punto: Vector3) -> void:
 					var c := Vector3(
 						-tam_real.x / 2.0 + paso.x * (ix + 0.5),
 						-tam_real.y / 2.0 + paso.y * (iy + 0.5),
-						-tam_real.z / 2.0 + paso.z * (iz + 0.5))
+						-tam_real.z / 2.0 + paso.z * (iz + 0.5)) + desvio
 					lista.append({"pos": tf * c, "basis": base, "tam": paso * escala, "mat": mat})
 	lista.shuffle()
 	if lista.size() > MAX_POR_OBJETO:
@@ -333,6 +341,8 @@ func _colapsar_rack(cuerpo: StaticBody3D, vel: Vector3) -> void:
 				carga.append(c)
 			else:
 				estructura.append(c)
+		elif c is Node3D and c != cuerpo:
+			estructura.append(c)   # la placa con la letra cae con el rack
 	_apagar(cuerpo)
 	var punto := raiz.global_position
 	_fragmentar(carga, vel, punto)
@@ -364,80 +374,54 @@ func _colapsar_rack(cuerpo: StaticBody3D, vel: Vector3) -> void:
 
 # ---------- El empleado (NPC) ----------
 
-# Le ponemos un cuerpo para que choque, y lo marcamos para poder desmembrarlo
+# NPC.gd ya le arma una cápsula (AnimatableBody3D) que lo sigue mientras camina.
+# Acá solo la marcamos como destruible.
 func _preparar_npc() -> void:
 	var npc := get_parent().get_node_or_null("Untitled") as Node3D
 	if npc == null:
 		return
-	var ab := _aabb_local(npc.get_children())
-	var tf := npc.global_transform
-	var sc := tf.basis.get_scale().x
-	var cuerpo := StaticBody3D.new()
-	add_child(cuerpo)
-	cuerpo.global_transform = Transform3D(tf.basis.orthonormalized(), tf * ab.get_center())
-	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = Vector3(ab.size.x * 0.8, ab.size.y, ab.size.z * 0.8) * sc
-	cs.shape = bs
-	cuerpo.add_child(cs)
-	marcar(cuerpo, "npc", 1.2, 80.0)
-	cuerpo.set_meta("modelo", npc)
+	var col = npc.get("colision")
+	if col == null:
+		return
+	marcar(col, "npc", 1.2, 80.0)
+	(col as Node).set_meta("modelo", npc)
 
 
-# Caja que envuelve a unas mallas, en el espacio del padre
-func _aabb_local(mallas: Array) -> AABB:
-	var ab := AABB()
-	var primero := true
-	for m in mallas:
-		if not (m is MeshInstance3D):
-			continue
-		var mi := m as MeshInstance3D
-		var a := mi.get_aabb()
-		for i in 8:
-			var p := mi.transform * a.get_endpoint(i)
-			if primero:
-				ab = AABB(p, Vector3.ZERO)
-				primero = false
-			else:
-				ab = ab.expand(p)
-	return ab
-
-
-# A qué parte del cuerpo pertenece cada malla (según su nombre y su altura)
-func _parte_de(m: MeshInstance3D) -> String:
-	var n := String(m.name)
-	var c := m.transform * m.get_aabb().get_center()
-	if n.begins_with("Neck") or "collar" in n:
-		return "torso"
-	if n == "Sleeve patch":
-		return "brazo_alto_der"
-	if n.begins_with("Left ") or n.begins_with("Right "):
-		var lado := "izq" if n.begins_with("Left ") else "der"
-		if "boot" in n or "trouser" in n or "hip" in n or "knee" in n:
-			return ("pierna_alta_" if c.y > 0.55 else "pierna_baja_") + lado
-		return ("brazo_alto_" if c.y > 1.15 else "brazo_bajo_") + lado
-	if c.y > 1.78:
-		return "cabeza"
-	return "torso"
-
-
-func _desmembrar(cuerpo: StaticBody3D, vel: Vector3) -> void:
+# El empleado se desarma por articulaciones: cabeza, torso, brazos y piernas.
+func _desmembrar(cuerpo: Node, vel: Vector3) -> void:
 	var npc := cuerpo.get_meta("modelo") as Node3D
-	var partes := {}
-	for m in npc.get_children():
-		if m is MeshInstance3D:
-			var k := _parte_de(m as MeshInstance3D)
-			if not partes.has(k):
-				partes[k] = []
-			partes[k].append(m)
+	if not is_instance_valid(npc):
+		return
+	npc.set_process(false)
+	npc.set_physics_process(false)
+	var articulaciones := []
+	for nombre in ["cuerpo", "torso", "cabeza", "hombro_i", "hombro_d", "codo_i", "codo_d",
+			"cadera_i", "cadera_d", "rodilla_i", "rodilla_d"]:
+		var j = npc.get(nombre)
+		if j is Node3D:
+			articulaciones.append(j)
 	_apagar(cuerpo)
-	var tf := npc.global_transform
-	var sc := tf.basis.get_scale().x
-	var base := tf.basis.orthonormalized()
-	var punto := cuerpo.global_position
-	for k in partes:
-		var mallas: Array = partes[k]
-		var ab := _aabb_local(mallas)
+	var punto := (cuerpo as Node3D).global_position
+	var base := npc.global_transform.basis.orthonormalized()
+	for j: Node3D in articulaciones:
+		var mallas := []
+		for m in j.get_children():
+			if m is MeshInstance3D:
+				mallas.append(m)
+		if mallas.is_empty():
+			continue
+		# Caja envolvente en el mundo
+		var mn := Vector3(INF, INF, INF)
+		var mx := Vector3(-INF, -INF, -INF)
+		for m: MeshInstance3D in mallas:
+			var ab := m.get_aabb()
+			for k in 8:
+				var esq := ab.position + Vector3(ab.size.x * (k & 1), ab.size.y * ((k >> 1) & 1), ab.size.z * ((k >> 2) & 1))
+				var w := m.global_transform * esq
+				mn = mn.min(w)
+				mx = mx.max(w)
+		var tam := (mx - mn).max(Vector3(0.1, 0.1, 0.1))
+		var centro := (mn + mx) / 2.0
 		var rb := RigidBody3D.new()
 		rb.collision_layer = CAPA_TROZOS
 		rb.collision_mask = CAPA_MUNDO | CAPA_TROZOS
@@ -445,14 +429,12 @@ func _desmembrar(cuerpo: StaticBody3D, vel: Vector3) -> void:
 		rb.can_sleep = true
 		rb.linear_damp = 0.15
 		rb.angular_damp = 0.8
-		var tam := ab.size * sc
 		rb.mass = clampf(tam.x * tam.y * tam.z * 500.0, 1.0, 40.0)
 		add_child(rb)
-		var centro := tf * ab.get_center()
-		rb.global_transform = Transform3D(base, centro)
+		rb.global_transform = Transform3D(Basis.IDENTITY, centro)
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
-		bs.size = tam.max(Vector3(0.1, 0.1, 0.1))
+		bs.size = tam * 0.8
 		cs.shape = bs
 		rb.add_child(cs)
 		for m in mallas:

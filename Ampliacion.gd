@@ -418,6 +418,7 @@ func _estante(centro: Vector3, letra := "") -> void:
 	cuerpo.add_child(cs)
 	raiz.add_child(cuerpo)
 	Destr.marcar(cuerpo, "rack", 3.5, 300.0)
+	raiz.set_meta("rack_raiz", true)
 	# Letra del módulo, del lado del pasillo (cuelga del rack, así se cae con él)
 	if letra != "":
 		_placa(raiz, letra, Vector3(-0.54, 3.0, 0.0), -90.0)

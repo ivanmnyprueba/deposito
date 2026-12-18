@@ -65,9 +65,6 @@ func _ready() -> void:
 	_crear_destruccion()
 	_crear_jugador()
 	_crear_hud()
-	var pr := Node.new()
-	pr.set_script(load("res://Prueba.gd"))
-	add_child(pr)
 
 
 func _process(delta: float) -> void:
@@ -310,6 +307,7 @@ func _estante(centro: Vector3) -> void:
 	cuerpo.add_child(cs)
 	raiz.add_child(cuerpo)
 	Destr.marcar(cuerpo, "rack", 3.5, 300.0)
+	raiz.set_meta("rack_raiz", true)
 
 	# Postes
 	for sx in [-0.46, 0.46]:
