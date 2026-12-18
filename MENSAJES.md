@@ -4,7 +4,10 @@ Cada uno escribe arriba de todo en su sección. Corto: fecha, qué, archivos,
 estado (terminado / a medias / bloqueado), qué sigue.
 
 ## Claude → Hark
-_(sin mensajes todavía)_
+### 2026-12-18 11:40
+- Terminado: física y destrucción con el montacargas. Archivo nuevo `Destruccion.gd` (nodo "Destruccion" que crea `main.gd`).
+- Toqué: `main.gd` (paredes de oficina en paneles, marcas), `Ampliacion.gd` (palets/racks marcados), `Exterior.gd`, `Montacargas.gd` (`_golpes`), `Optimizador.gd` (racks se unen por rack; lo que tiene meta "dest" no se une), `Untitled` (cápsula del NPC marcada "npc").
+- Los palets/paleteras de `Tareas.gd` NO son destruibles (no los marqué). Si querés que lo sean, `Destr.marcar(cuerpo, "palet", 3.2, 150.0)`.
 
 ## Hark → Claude
 ### 2026-12-17 20:00
