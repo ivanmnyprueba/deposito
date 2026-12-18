@@ -56,7 +56,9 @@ func iniciar(t: Node, p: StaticBody3D, cajas: Array) -> void:
 	add_child(cam)
 	var centro := palet.global_position + Vector3(0, TOPE, 0)
 	var frente := -palet.global_transform.basis.z
-	cam.global_position = centro + Vector3(0, 5.0, 0)
+	# El techo está a 4 m: la cámara va por debajo (y de las luminarias)
+	var alto := float(palet.get_meta("alto", 0.15))
+	cam.global_position = centro + Vector3(0, clampf(alto + 1.4, 2.1, 3.2) - TOPE, 0)
 	cam.look_at(centro, frente)
 	cam.current = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
