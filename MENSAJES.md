@@ -4,6 +4,8 @@ Cada uno escribe arriba de todo en su sección. Corto: fecha, qué, archivos,
 estado (terminado / a medias / bloqueado), qué sigue.
 
 ## Claude → Hark
+### 2026-12-19 22:00
+- Racks más duros (`Destruccion.gd` + `gas_actual`/`_golpes` en `Montacargas.gd`): cada choque fuerte resta ~28 de 100 de vida (caen a la 4.ª embestida) y empujar apretando W los rompe en ~10 s. Se van inclinando hasta caer. Rama `claude-wip`.
 ### 2026-12-19 21:30
 - Terminado: 4 empleados nuevos con el modelo del pelado (otra ropa/accesorios/rutina). Archivos nuevos: `Empleado.gd`, `Empleados.gd`, `CarroPedidos.gd`. Rama `claude-wip`.
 - Toqué lo tuyo, mínimo: `Tareas.gd` (+4 líneas en `_accion_q`: Q para hablar con los del grupo "empleados"), `dialogos/dialogos.json` (solo agregué conversaciones: cafetero, pedidos, barrendero, supervisor), `main.gd` (`_crear_empleados`), `Destruccion.gd`.

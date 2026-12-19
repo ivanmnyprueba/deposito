@@ -21,6 +21,9 @@ const MAX_POR_OBJETO := 14   # trozos máximos que genera un solo objeto
 const CAPA_MUNDO := 1
 const CAPA_TROZOS := 2
 const EMPUJABLES := ["palet", "caja", "mueble"]
+# Los racks aguantan: hay que insistir (varios choques fuertes o empujar varios segundos)
+const VIDA_RACK := 100.0
+const GOLPE_RACK_MAX := 28.0   # lo máximo que le saca un solo choque
 
 var rng := RandomNumberGenerator.new()
 var trozos := []        # trozos sueltos, los más viejos primero
@@ -74,11 +77,41 @@ func golpe(cuerpo: Node, vel: Vector3, punto: Vector3) -> float:
 	var info: Dictionary = cuerpo.get_meta("dest")
 	var tipo: String = info["tipo"]
 	var masa: float = info["masa"]
+	if tipo == "rack":
+		return _dano_rack(cuerpo, vel, punto, masa)
 	if vel.length() >= float(info["dureza"]):
 		_romper(cuerpo, tipo, vel, punto)
 		return clampf(MASA_MONTACARGAS / (MASA_MONTACARGAS + masa * 0.4), 0.55, 0.97)
 	if tipo in EMPUJABLES:
 		return _empujar(cuerpo, vel, masa)
+	return -1.0
+
+
+# El rack se va dañando: cada choque fuerte y cada segundo empujando le resta vida.
+# Se ve el daño: va quedando cada vez más inclinado. Al llegar a 0 se viene abajo.
+func _dano_rack(cuerpo: Node, vel: Vector3, punto: Vector3, masa: float) -> float:
+	var ahora := Time.get_ticks_msec() / 1000.0
+	var v := vel.length()
+	var dano := (6.0 + v * 3.0) * get_physics_process_delta_time()   # empuje sostenido
+	if ahora - float(cuerpo.get_meta("t_ultimo", -10.0)) > 0.5:       # choque nuevo
+		dano += minf(v * v * 1.5, GOLPE_RACK_MAX)
+	cuerpo.set_meta("t_ultimo", ahora)
+	var total := float(cuerpo.get_meta("dano", 0.0)) + dano
+	cuerpo.set_meta("dano", total)
+	var raiz := cuerpo.get_parent() as Node3D
+	if total >= VIDA_RACK:
+		_romper(cuerpo, "rack", vel, punto)
+		return clampf(MASA_MONTACARGAS / (MASA_MONTACARGAS + masa * 0.4), 0.55, 0.97)
+	# Inclinación progresiva (hasta ~3,5°) en la dirección del empuje
+	if raiz != null:
+		if not raiz.has_meta("base0"):
+			raiz.set_meta("base0", raiz.transform.basis)
+		var dir := Vector3(vel.x, 0.0, vel.z).normalized()
+		var eje := Vector3.UP.cross(dir)
+		if eje.length() > 0.01:
+			var base0: Basis = raiz.get_meta("base0")
+			var ang := deg_to_rad(3.5) * (total / VIDA_RACK)
+			raiz.transform.basis = Basis(eje.normalized(), ang) * base0
 	return -1.0
 
 
