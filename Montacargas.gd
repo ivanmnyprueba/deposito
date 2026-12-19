@@ -21,7 +21,7 @@ const DIR_MAX_RAPIDO := deg_to_rad(16.0) # a toda velocidad dobla menos (más es
 const DIR_VEL := 1.9          # qué tan rápido gira el volante (rad/s en la rueda)
 const GANANCIA := 1.7         # cuánto dobla según el ángulo entre la vista y la trompa
 const SENS_MOUSE := 0.0022
-const ALTURA_MAX := 2.2
+const ALTURA_MAX := 6.2       # mástil triple: llega al nivel D de la nave alta
 const HIDRAULICA := 0.75      # m/s de las horquillas
 
 var gravedad: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -32,6 +32,8 @@ var aviso: Label
 var conduciendo := false
 var vel := 0.0
 var altura := 0.0
+var altura_tope := 2.4        # Nave.gd lo sube a 6,2 adentro de la nave (afuera el techo es bajo)
+var mastil2: Node3D           # mástil interior (telescópico)
 var vel_horq := 0.0
 var direccion := 0.0          # ángulo actual de las ruedas traseras (rad)
 var mira_yaw := 0.0           # hacia dónde mirás, relativo a la trompa
@@ -185,10 +187,19 @@ func _physics_process(delta: float) -> void:
 		if cargado and meta_h > 0.0:
 			meta_h *= 0.8
 		vel_horq = move_toward(vel_horq, meta_h, 2.5 * delta)
-		altura = clampf(altura + vel_horq * delta, 0.0, ALTURA_MAX)
-		if altura <= 0.0 or altura >= ALTURA_MAX:
-			vel_horq = 0.0
+		var tope := minf(ALTURA_MAX, altura_tope)
+		if altura > tope:
+			# Entraste con las horquillas altas a donde el techo es bajo: bajan solas
+			altura = move_toward(altura, tope, HIDRAULICA * 1.25 * delta)
+			vel_horq = minf(vel_horq, 0.0)
+		else:
+			altura = clampf(altura + vel_horq * delta, 0.0, tope)
+			if altura <= 0.0 or altura >= tope:
+				vel_horq = 0.0
 		carro.position.y = altura
+		if mastil2:
+			mastil2.position.y = maxf(0.0, altura - 1.5)
+		_ajustar_colision_alta(cargado)
 	else:
 		vel = move_toward(vel, 0.0, FRENO * delta)
 		direccion = move_toward(direccion, 0.0, DIR_VEL * delta)
@@ -227,6 +238,29 @@ func _physics_process(delta: float) -> void:
 
 	if conduciendo and jugador:
 		jugador.global_position = global_position + Vector3(0.0, 0.05, 0.0)
+
+
+# Con las horquillas arriba, la caja de choque llega solo hasta el mástil:
+# así podés meter el palet en un rack alto aunque abajo haya otro palet.
+var _col_alta := -1
+func _ajustar_colision_alta(cargado: bool) -> void:
+	var alta := 1 if altura > 0.45 else 0
+	var clave := alta * 2 + (1 if cargado else 0)
+	if clave == _col_alta:
+		return
+	_col_alta = clave
+	var col: CollisionShape3D = get_child(0)
+	var bs := col.shape as BoxShape3D
+	var ancho := 1.3 if cargado else 1.1
+	if alta == 1:
+		bs.size = Vector3(ancho, 1.0, 2.7)
+		col.position = Vector3(0.0, 0.5, 0.25)
+	elif cargado:
+		bs.size = Vector3(1.3, 1.0, 3.65)
+		col.position = Vector3(0.0, 0.5, -0.225)
+	else:
+		bs.size = Vector3(1.1, 1.0, 3.3)
+		col.position = Vector3(0.0, 0.5, -0.05)
 
 
 func _lleva_palet() -> bool:
@@ -509,6 +543,12 @@ func _armar() -> void:
 	for sx in [-0.32, 0.32]:
 		_caja(self, Vector3(sx, 1.2, -0.95), Vector3(0.08, 2.4, 0.1), mat_gris)
 	_caja(self, Vector3(0, 2.4, -0.95), Vector3(0.72, 0.08, 0.1), mat_gris)
+	# Mástil interior: sube cuando las horquillas pasan 1,5 m
+	mastil2 = Node3D.new()
+	add_child(mastil2)
+	for sx in [-0.25, 0.25]:
+		_caja(mastil2, Vector3(sx, 1.25, -0.99), Vector3(0.07, 2.3, 0.08), mat_acero)
+	_caja(mastil2, Vector3(0, 2.38, -0.99), Vector3(0.58, 0.07, 0.08), mat_acero)
 
 	# Horquillas (esto es lo que sube y baja)
 	carro = Node3D.new()

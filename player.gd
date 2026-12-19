@@ -18,6 +18,7 @@ var camara: Camera3D
 var pivote: Node3D          # sube/baja la mirada
 var brazo: SpringArm3D      # aleja la cámara sin atravesar paredes
 var tercera_persona := false
+var sin_salto := false      # Tareas.gd lo prende mientras llevás la paletera
 
 var modelo: Node3D
 var pierna_izq: Node3D
@@ -107,7 +108,7 @@ func _aplicar_camara() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravedad * delta
-	elif Input.is_physical_key_pressed(KEY_SPACE):
+	elif Input.is_physical_key_pressed(KEY_SPACE) and not sin_salto:
 		velocity.y = SALTO
 
 	var dx := 0.0

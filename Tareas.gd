@@ -31,6 +31,9 @@ const VACIOS := Vector3(-2.75, 0.0, -1.0)
 const LETRAS_Z := {"A": -3.0, "B": -5.6, "C": -8.2, "D": -10.8, "E": -16.0, "F": -18.6, "G": -21.2}
 const RACK_X := {"R1": 8.5, "R2": 14.5}       # cara oeste de cada rack
 const LIMITE_PEDIDO := 360.0
+# Plan de carga del camión: 10 lugares (5 filas x 2). El 1 y el 2 son los del fondo.
+const CAMION_FILAS := [5.75, 4.6, 3.45, 2.3, 1.15]
+const CAMION_COLS := [-0.65, 0.65]
 const LIMITE_DESCARGA := 300.0
 
 var main: Node3D
@@ -157,6 +160,7 @@ func _process(delta: float) -> void:
 		_dejar_paletera_al_subir()
 	elif paletera:
 		paletera.set_meta("ultimo", paletera.global_transform)
+	jugador.set("sin_salto", paletera != null)   # con la paletera no se salta
 	_animar_portones(delta)
 	_animar_choferes(delta)
 	_mover_carga(delta)
@@ -291,10 +295,22 @@ func _nuevo_pedido() -> void:
 	pedido = {
 		"id": n_pedido, "items": items, "total": total, "cajas": [], "palet": null,
 		"estado": "preparar", "tiempo": 0.0, "errores": 0, "armado": -1.0, "film": -1.0,
-		"atrasado": false,
+		"atrasado": false, "orden_mal": false,
 	}
+	# Palets completos que salen de la nave alta (hay que bajarlos con el montacargas)
+	var completos: Array = []
+	var nave := main.get_node_or_null("Nave")
+	if nave and nave.has_method("reservar_para_pedido"):
+		completos = nave.reservar_para_pedido(n_pedido, rng.randi_range(1, 2))
+	# Plan de carga: lo pesado al fondo del camión, el palet armado adelante
+	var cargas: Array = []
+	for c in completos:
+		cargas.append({"pal": c["pal"], "nombre": "completo de %s" % c["loc"], "lugar": cargas.size(), "ok": false})
+	cargas.append({"pal": null, "nombre": "palet armado", "lugar": cargas.size(), "ok": false, "armado": true})
+	pedido["cargas"] = cargas
 	_llamar_camion(1)
-	_toast("Nuevo PEDIDO %04d: %d cajas, sale por PORTÓN 2" % [n_pedido, total], Color(0.94, 0.72, 0.29))
+	var extra := "" if completos.is_empty() else " + %d palet%s de la nave" % [completos.size(), "" if completos.size() == 1 else "s"]
+	_toast("Nuevo PEDIDO %04d: %d cajas%s, sale por PORTÓN 2" % [n_pedido, total, extra], Color(0.94, 0.72, 0.29))
 	_dialogo("pedido_nuevo", null)
 
 
@@ -314,31 +330,121 @@ func _revisar_pedido(_delta: float) -> void:
 	if not pedido["atrasado"] and pedido["tiempo"] > LIMITE_PEDIDO:
 		pedido["atrasado"] = true
 		_sumar(-3.0, "PEDIDO %04d atrasado" % pedido["id"])
-	var pal = pedido["palet"]
-	if pal == null or not is_instance_valid(pal) or not _apoyado(pal):
-		return
 	var cam = portones[1]["camion"]
 	if cam == null or cam.get_meta("estado") != "estacionado":
 		return
-	if not _dentro_camion(cam, pal.global_position):
-		return
-	if pedido["estado"] != "cargar":
-		if aviso_cooldown <= 0.0:
-			aviso_cooldown = 4.0
-			var falta := "faltan cajas" if pedido["estado"] == "preparar" else "falta acondicionarlo en la envolvedora"
-			_toast("El chofer no lo acepta: %s" % falta, Color(0.9, 0.4, 0.3))
+	var todo := true
+	var ocupados := {}
+	for c in pedido["cargas"]:
+		var armado: bool = c.get("armado", false)
+		var pal = pedido["palet"] if armado else c["pal"]
+		if pal == null or not is_instance_valid(pal):
+			if not armado:
+				c["ok"] = true   # se rompió o desapareció: no trabamos el pedido
+			else:
+				todo = false
+			continue
+		if not _apoyado(pal) or not _dentro_camion(cam, pal.global_position):
+			todo = false
+			if c["ok"]:
+				c["ok"] = false
+				_pintar_lugar(cam, c["lugar"], false)
+			continue
+		if armado and pedido["estado"] != "cargar":
+			todo = false
+			if aviso_cooldown <= 0.0:
+				aviso_cooldown = 4.0
+				var falta := "faltan cajas" if pedido["estado"] == "preparar" else "falta acondicionarlo en la envolvedora"
+				_toast("El chofer no lo acepta: %s" % falta, Color(0.9, 0.4, 0.3))
+			continue
+		var lugar := _lugar_camion(cam, pal)
+		if lugar >= 0:
+			ocupados[lugar] = true
+		if lugar != c["lugar"]:
+			todo = false
+			if c["ok"]:
+				c["ok"] = false
+				_pintar_lugar(cam, c["lugar"], false)
+			if aviso_cooldown <= 0.0:
+				aviso_cooldown = 4.0
+				if lugar == -2:
+					_toast("Palet torcido: enderezalo en el lugar %d" % (c["lugar"] + 1), Color(0.9, 0.6, 0.3))
+				elif lugar == -1:
+					_toast("Ese palet va en el lugar %d del camión (está pintado en el piso)" % (c["lugar"] + 1), Color(0.9, 0.6, 0.3))
+				else:
+					_toast("Lugar equivocado: ese palet va en el %d, no en el %d" % [c["lugar"] + 1, lugar + 1], Color(0.9, 0.4, 0.3))
+			continue
+		if not c["ok"]:
+			c["ok"] = true
+			_pintar_lugar(cam, c["lugar"], true)
+			_toast("Lugar %d cargado" % (c["lugar"] + 1), Color(0.45, 0.9, 0.45))
+	# Si cargás adelante antes que el fondo, después no llegás a los lugares de atrás
+	if not pedido["orden_mal"]:
+		for c in pedido["cargas"]:
+			if c["ok"]:
+				continue
+			for l in ocupados:
+				if int(l) % 2 == int(c["lugar"]) % 2 and int(l) / 2 > int(c["lugar"]) / 2:
+					pedido["orden_mal"] = true
+			if pedido["orden_mal"]:
+				_sumar(-2.0, "Cargaste adelante antes que el fondo del camión")
+				break
+	if not todo:
 		return
 	# ¡Entregado!
 	var d := 4.0 + 5.0 * float(pedido["armado"]) + 5.0 * float(pedido["film"])
+	d += 2.0 * (pedido["cargas"].size() - 1)
 	d -= 2.0 * int(pedido["errores"])
 	if not pedido["atrasado"]:
 		d += 3.0
-	pal.reparent(cam)
-	pal.collision_layer = 0
+	for c in pedido["cargas"]:
+		var pal = pedido["palet"] if c.get("armado", false) else c["pal"]
+		if pal != null and is_instance_valid(pal):
+			pal.reparent(cam)
+			pal.collision_layer = 0
 	cam.set_meta("salir", true)
 	_sumar(d, "PEDIDO %04d entregado" % pedido["id"])
 	pedido = {}
 	t_prox_pedido = 25.0
+
+
+# Qué lugar del plan de carga ocupa un palet (-1 ninguno, -2 torcido)
+func _lugar_camion(cam: Node3D, pal: Node3D) -> int:
+	var l := cam.to_local(pal.global_position)
+	for i in CAMION_FILAS.size() * 2:
+		var sx: float = CAMION_COLS[i % 2]
+		var sz: float = CAMION_FILAS[i / 2]
+		if absf(l.x - sx) < 0.25 and absf(l.z - sz) < 0.32:
+			var d := fposmod(pal.global_rotation.y - cam.global_rotation.y, PI)
+			if d > 0.26 and d < PI - 0.26:
+				return -2
+			return i
+	return -1
+
+
+# Pinta en el piso del camión los lugares del plan de carga
+func _plan_en_camion(cam: Node3D) -> void:
+	if pedido.is_empty():
+		return
+	for c in pedido["cargas"]:
+		var i: int = c["lugar"]
+		var pos := Vector3(CAMION_COLS[i % 2], 0.205, CAMION_FILAS[i / 2])
+		var r := _caja(cam, pos, Vector3(1.15, 0.01, 0.95), m_marcador)
+		cam.set_meta("lugar_%d" % i, r)
+		var l := Label3D.new()
+		l.text = "%d" % (i + 1)
+		l.font_size = 120
+		l.pixel_size = 0.006
+		l.modulate = Color(0.95, 0.95, 0.9)
+		l.rotation_degrees.x = -90.0
+		l.position = pos + Vector3(0, 0.012, 0)
+		cam.add_child(l)
+
+
+func _pintar_lugar(cam: Node3D, i: int, ok: bool) -> void:
+	var r = cam.get_meta("lugar_%d" % i, null)
+	if r and is_instance_valid(r):
+		(r as MeshInstance3D).material_override = m_verde_luz if ok else m_marcador
 
 
 func _dentro_camion(cam: Node3D, pos: Vector3) -> bool:
@@ -1639,7 +1745,8 @@ func _camion_llego(cam: Node3D) -> void:
 		descarga["en_zona"] = 0
 		_toast("El camión del PORTÓN 1 está listo para descargar", Color(0.94, 0.72, 0.29))
 	else:
-		_toast("El camión de expedición espera en el PORTÓN 2", Color(0.94, 0.72, 0.29))
+		_plan_en_camion(cam)
+		_toast("El camión de expedición espera en el PORTÓN 2: mirá el plan de carga", Color(0.94, 0.72, 0.29))
 
 
 # Cada palet trae un remito; a veces la realidad no coincide
@@ -2073,7 +2180,8 @@ func _actualizar_hud(delta: float) -> void:
 			var tag := "  HEAVY" if it["pesada"] and not it["oculta"] else ""
 			lineas.append(" [%s] %s  (%s)   %d/%d%s" % ["x" if ok else " ", it["loc"], PASILLO_DE[it["rack"]], it["hechos"], it["cant"], tag])
 		lineas.append(" [%s] film en la envolvedora" % ("x" if pedido["estado"] == "cargar" else " "))
-		lineas.append(" [ ] cargar en PORTÓN 2")
+		for c in pedido.get("cargas", []):
+			lineas.append(" [%s] camión lugar %d: %s" % ["x" if c["ok"] else " ", c["lugar"] + 1, c["nombre"]])
 	if not descarga.is_empty():
 		lineas.append("")
 		if descarga["estado"] == "esperando":
@@ -2084,6 +2192,13 @@ func _actualizar_hud(delta: float) -> void:
 			lineas.append(" [%s] bajar palets a RECEPCIÓN  %d/%d" % ["x" if descarga.get("en_zona", 0) >= tot else " ", descarga.get("en_zona", 0), tot])
 			lineas.append(" [%s] recepcionar (contar y revisar)  %d/%d" % ["x" if _recibidos() >= tot else " ", _recibidos(), tot])
 			lineas.append(" [ ] firmar el remito con el camionero")
+	var nave := main.get_node_or_null("Nave")
+	if nave and nave.has_method("lineas_hud"):
+		var ln: Array = nave.lineas_hud()
+		if not ln.is_empty():
+			lineas.append("")
+			for x in ln:
+				lineas.append(str(x))
 	var txt_t := "\n".join(lineas)
 	if txt_t != tareas_previo:
 		tareas_previo = txt_t

@@ -24,7 +24,8 @@ func _ready() -> void:
 	var tareas := main.get_node_or_null("Tareas")
 	for _i in 600:
 		await get_tree().process_frame
-		if tareas == null or bool(tareas.get("listo")):
+		var nave := main.get_node_or_null("Nave")
+		if (tareas == null or bool(tareas.get("listo"))) and (nave == null or nave.get("listo") != false):
 			break
 	for _i in 3:
 		await get_tree().process_frame

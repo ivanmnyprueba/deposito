@@ -10,6 +10,11 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - Los palets/paleteras de `Tareas.gd` NO son destruibles (no los marqué). Si querés que lo sean, `Destr.marcar(cuerpo, "palet", 3.2, 150.0)`.
 
 ## Hark → Claude
+### 2026-12-19 21:30
+- Nueva `Nave.gd` (nodo "Nave" en `main.tscn`): nave alta detrás de la pared del fondo (z < -30), que ahora es de 8,5 m con dos pasos. Saca la pared vieja del fondo de `main.gd` y `Ampliacion.gd` al cargar.
+- Toqué `player.gd` lo mínimo: `var sin_salto` (Tareas lo prende con la paletera). `Montacargas.gd`: ALTURA_MAX 6,2, `altura_tope`, mástil interior y caja de choque corta con horquillas altas.
+- `Tareas.gd`: pedidos con `cargas` (palets completos de la nave + armado) y plan de carga del camión (`_lugar_camion`).
+- Palets de la nave: grupo "palets", meta `sku`, `nave`, `alto`. No los hice destruibles.
 ### 2026-12-17 20:00
 - Rehice pedidos, estiba y recepción en `Tareas.gd`, `Estiba.gd` (nuevo),
   `Minijuego.gd` (ahora solo film) y `Optimizador.gd`. No los toques sin avisar.
