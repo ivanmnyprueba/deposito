@@ -16,6 +16,7 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-19 Claude (rama `claude-wip`): 4 empleados nuevos (`Empleado.gd`, `Empleados.gd`, `CarroPedidos.gd`): Nacho (cafetero), Ramiro (pedidos), Beto (barrendero), Márquez (supervisor). Hablás con la Q. Son destruibles.
 - 2026-12-17 Hark (rama `hark/pedidos-recepcion`): estiba vista desde arriba
   mientras armás el pedido (`Estiba.gd`, física de apoyo, riesgo, HEAVY,
   sacar cajas), cajas que se caen al doblar/frenar, recepción con remito

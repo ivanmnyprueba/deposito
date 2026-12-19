@@ -377,14 +377,16 @@ func _colapsar_rack(cuerpo: StaticBody3D, vel: Vector3) -> void:
 # NPC.gd ya le arma una cápsula (AnimatableBody3D) que lo sigue mientras camina.
 # Acá solo la marcamos como destruible.
 func _preparar_npc() -> void:
-	var npc := get_parent().get_node_or_null("Untitled") as Node3D
-	if npc == null:
-		return
-	var col = npc.get("colision")
-	if col == null:
-		return
-	marcar(col, "npc", 1.2, 80.0)
-	(col as Node).set_meta("modelo", npc)
+	var lista: Array = get_tree().get_nodes_in_group("empleados")
+	var orig := get_parent().get_node_or_null("Untitled")
+	if orig:
+		lista.append(orig)
+	for npc in lista:
+		var col = npc.get("colision")
+		if col == null:
+			continue
+		marcar(col, "npc", 1.2, 80.0)
+		(col as Node).set_meta("modelo", npc)
 
 
 # El empleado se desarma por articulaciones: cabeza, torso, brazos y piernas.
