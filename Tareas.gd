@@ -579,6 +579,10 @@ func _accion_q() -> Dictionary:
 		var npc := main.get_node_or_null("Untitled") as Node3D
 		if npc:
 			cand.append({"texto": "[Q] hablar con el operario", "fn": _dialogo.bind("operario", npc), "punto": npc.global_position + Vector3(0, 1.4, 0), "radio": 2.2})
+		# Otros empleados (Empleados.gd)
+		for e in get_tree().get_nodes_in_group("empleados"):
+			if is_instance_valid(e) and String(e.get("dialogo")) != "":
+				cand.append({"texto": "[Q] hablar con %s" % e.get("nombre"), "fn": _dialogo.bind(String(e.get("dialogo")), e), "punto": e.global_position + Vector3(0, 1.4, 0), "radio": 2.2})
 	return _elegir(cand, manejando)
 
 

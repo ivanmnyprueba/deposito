@@ -23,6 +23,7 @@
   y plan de carga del camión (lugares numerados, el fondo primero). Montacargas
   con mástil telescópico (6,2 m en la nave, 2,4 m afuera). Sin salto con la
   paletera (`player.gd`: `sin_salto`, mínimo).
+- 2026-12-19 Claude (rama `claude-wip`): 4 empleados nuevos (`Empleado.gd`, `Empleados.gd`, `CarroPedidos.gd`): Nacho (cafetero), Ramiro (pedidos), Beto (barrendero), Márquez (supervisor). Hablás con la Q. Son destruibles.
 - 2026-12-17 Hark (rama `hark/pedidos-recepcion`): estiba vista desde arriba
   mientras armás el pedido (`Estiba.gd`, física de apoyo, riesgo, HEAVY,
   sacar cajas), cajas que se caen al doblar/frenar, recepción con remito
