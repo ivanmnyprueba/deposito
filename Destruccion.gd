@@ -227,6 +227,8 @@ func _soltar_encima(base: Node3D) -> void:
 
 # Convierte un cuerpo estático en uno con física (para empujarlo)
 func _a_dinamico(cuerpo: StaticBody3D) -> RigidBody3D:
+	if cuerpo.has_meta("prop"):
+		return Fisica.despertar_prop(cuerpo)   # Hark: props con perfil (fisica/)
 	if not cuerpo.has_meta("dest"):
 		return null
 	var info: Dictionary = cuerpo.get_meta("dest")

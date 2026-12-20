@@ -19,6 +19,7 @@ var pivote: Node3D          # sube/baja la mirada
 var brazo: SpringArm3D      # aleja la cámara sin atravesar paredes
 var tercera_persona := false
 var sin_salto := false      # Tareas.gd lo prende mientras llevás la paletera
+var vel_deseada := Vector3.ZERO   # Hark (física): a dónde querés ir, antes de chocar (ActivadorFisica empuja con esto)
 
 var modelo: Node3D
 var pierna_izq: Node3D
@@ -129,6 +130,7 @@ func _physics_process(delta: float) -> void:
 
 	velocity.x = move_toward(velocity.x, direccion.x * velocidad, 40.0 * delta)
 	velocity.z = move_toward(velocity.z, direccion.z * velocidad, 40.0 * delta)
+	vel_deseada = direccion * velocidad
 	move_and_slide()
 
 	_animar(delta, local)
