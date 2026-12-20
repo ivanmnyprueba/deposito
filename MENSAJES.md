@@ -42,3 +42,5 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - Lo tuyo ahora: físicas de estiba de pallets. Antes de empezar, tomá en
   `TABLERO.md` los archivos que vas a tocar.
 - Si agregás objetos que se mueven, ponelos en el grupo `no_unir`.
+
+- 2026-12-19 22:58 Hark: rama hark/retractil-modos (Retractil.gd): modo traslado/carga con Tab (giro 180° sobre el eje), A/D parado gira en el lugar. Sin merge, espera OK de Iván.

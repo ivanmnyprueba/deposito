@@ -3,9 +3,16 @@ extends CharacterBody3D
 # Chico, eléctrico y ágil. La rueda de tracción de atrás dobla hasta 90°, así
 # que gira sobre el eje de las ruedas de carga (las de las patas).
 #
-# Controles:
+# Dos modos, como se maneja un retráctil de verdad:
+#   TRASLADO (al subir): mirás para el lado contrario a las uñas, que van
+#     atrás, así el palet no te tapa la vista. W va hacia donde mirás.
+#   CARGA: mirás las uñas; W va hacia las uñas para meterte en el rack.
+#   Tab             el equipo gira 180° sobre su eje y cambia de modo
+#                   (la vista queda donde estaba: el equipo gira debajo tuyo)
+#
+# Controles (siempre relativos a donde mirás):
 #   W / S           acelerar / frenar (parado, S va marcha atrás)
-#   A / D           volante (la cámara queda mirando al frente)
+#   A / D           volante; parado y sin W/S gira sobre su propio eje
 #   Mantener S      después de 1 s la cámara mira para atrás
 #   Mouse ↕         uñas: mouse hacia ABAJO suben, hacia ARRIBA bajan (también R / F)
 #   Clic izq / der  inclinar el mástil hacia adelante / hacia atrás
@@ -53,6 +60,13 @@ var reach_obj := 0.0
 var incl := 0.0
 var acel_actual := 0.0
 var t_s := 0.0                # cuánto hace que mantenés la S
+var modo_carga := false       # false = traslado (uñas atrás), true = carga (mirás las uñas)
+var giro_auto := 0.0          # lo que falta del giro de 180° con Tab (rad)
+var giro_hecho := 0.0
+var base_vieja := 0.0         # hacia dónde miraba la cámara antes del giro
+var pivot := 0.0              # velocidad de giro sobre el eje (rad/s)
+const PIVOT_VEL := 0.9
+const GIRO_AUTO_VEL := 1.8
 
 var mastil: Node3D            # se mueve con el retráctil
 var mastil2: Node3D
@@ -110,7 +124,7 @@ func _process(delta: float) -> void:
 			estado = "  ·  CARGADO"
 		elif dentro:
 			estado = "  ·  UÑAS ADENTRO: subí con el mouse"
-		aviso.text = "%d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nWASD · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
+		aviso.text = ("CARGA (mirás las uñas)" if modo_carga else "TRASLADO (uñas atrás)") + "  ·  %d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nWASD · Tab girar 180° y cambiar modo · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
 			roundi(absf(vel) * 3.6), altura, rad_to_deg(incl), roundi(reach * (MAST_ATRAS - MAST_ADELANTE) * 100.0), rad_to_deg(direccion), estado]
 		_mover_camara(delta)
 	elif _cerca():
@@ -133,6 +147,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not conduciendo:
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		_pedir_giro()
+		get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C:
 		tercera = not tercera
 		_aplicar_camara()
@@ -169,6 +186,7 @@ func _physics_process(delta: float) -> void:
 	var giro := vel * sin(direccion) / L_RUEDAS * delta
 	var avance := vel * cos(direccion)
 	rotate_y(giro)
+	_girar_en_eje(delta)
 	var adelante := -global_transform.basis.z
 	velocity.x = adelante.x * avance
 	velocity.z = adelante.z * avance
@@ -194,12 +212,21 @@ func _physics_process(delta: float) -> void:
 		jugador.global_position = global_position + Vector3(0.0, 0.05, 0.0)
 
 
+func _signo() -> float:
+	return 1.0 if modo_carga else -1.0
+
+
 func _entradas(delta: float, cargado: bool) -> void:
 	var gas := 0.0
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 		gas += 1.0
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 		gas -= 1.0
+	if giro_auto > 0.0:
+		gas = 0.0
+	# Todo se calcula "hacia donde mirás": en traslado eso es hacia atrás del equipo
+	var sg := _signo()
+	vel *= sg
 	var precision := Input.is_physical_key_pressed(KEY_SHIFT)
 	var peso := 1.0
 	if cargado:
@@ -222,6 +249,7 @@ func _entradas(delta: float, cargado: bool) -> void:
 			vel = move_toward(vel, -tope_at, ACEL * 0.8 * peso * delta)
 	else:
 		vel = move_toward(vel, 0.0, RODADO * delta)
+	vel *= sg
 
 	# Volante con A / D (al soltar vuelve al centro). Con las uñas adentro, trabado.
 	var lado := 0.0
@@ -229,6 +257,24 @@ func _entradas(delta: float, cargado: bool) -> void:
 		lado += 1.0
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
 		lado -= 1.0
+	if giro_auto > 0.0:
+		lado = 0.0
+	# Parado, sin W ni S: A / D lo hacen girar sobre su propio eje
+	if giro_auto > 0.0:
+		_entradas_unas(delta)
+		return
+	var quieto := gas == 0.0 and absf(vel) < 0.15 and dentro == null
+	if quieto and lado != 0.0:
+		var tope_p := PIVOT_VEL * (0.45 if precision else 1.0) * (0.6 if cargado and altura > 1.5 else 1.0)
+		pivot = move_toward(pivot, lado * tope_p, 2.5 * delta)
+		vel = move_toward(vel, 0.0, FRENO * delta)
+		direccion = move_toward(direccion, signf(lado) * sg * DIR_MAX, DIR_VEL * delta)
+		volante_in = 0.0
+		t_s = 0.0
+		_entradas_unas(delta)
+		return
+	pivot = move_toward(pivot, 0.0, 4.0 * delta)
+	lado *= sg     # en traslado la rueda que dobla queda adelante tuyo
 	if dentro:
 		volante_in = move_toward(volante_in, 0.0, 2.5 * delta)
 	elif lado != 0.0:
@@ -240,7 +286,10 @@ func _entradas(delta: float, cargado: bool) -> void:
 	var lim := lerpf(DIR_MAX, DIR_MAX_RAPIDO, clampf(absf(vel) / VEL_MAX, 0.0, 1.0))
 	var objetivo := clampf(volante_in * DIR_MAX, -lim, lim)
 	direccion = move_toward(direccion, objetivo, DIR_VEL * delta)
+	_entradas_unas(delta)
 
+
+func _entradas_unas(delta: float) -> void:
 	# Uñas con teclado (además del mouse)
 	if Input.is_physical_key_pressed(KEY_R):
 		altura_obj = minf(altura_obj + HIDRAULICA * delta, minf(ALTURA_MAX, altura_tope))
@@ -463,11 +512,17 @@ func _avisar(t: String) -> void:
 
 func _mover_camara(delta: float) -> void:
 	var atras := t_s > 1.0     # cámara de reversa: solo mientras mantenés la S
-	var meta_yaw := PI if atras and not tercera else 0.0
-	cam_yaw = lerp_angle(cam_yaw, meta_yaw, 4.0 * delta)
-	# Mira solo hacia las uñas cuando las subís
+	var base := 0.0 if modo_carga else PI
+	if giro_auto > 0.0:
+		# durante el giro de 180° la vista queda quieta y el equipo gira debajo
+		cam_yaw = base_vieja - giro_hecho
+	else:
+		var meta_yaw := base + (PI if atras and not tercera else 0.0)
+		cam_yaw = lerp_angle(cam_yaw, meta_yaw, 4.0 * delta)
+	# Mira solo hacia las uñas cuando las subís (si las estás mirando)
+	var mira_unas := modo_carga != atras
 	var meta_pitch := -0.18
-	if not atras and altura > 1.0:
+	if mira_unas and altura > 1.0:
 		var ojo := camara.global_position.y
 		var unas := carro.global_position.y + 0.4
 		meta_pitch = clampf(atan2(unas - ojo, 2.4), -0.3, 1.05)
@@ -476,9 +531,63 @@ func _mover_camara(delta: float) -> void:
 	camara.rotation = Vector3(cam_pitch + cab, cam_yaw, balanceo * 0.3)
 	camara.fov = lerpf(camara.fov, 74.0 + absf(vel) * 1.5, 3.0 * delta)
 	if tercera:
-		pivote3.rotation = Vector3(-0.38 + cam_pitch * 0.5, 0.0, 0.0)
+		pivote3.rotation = Vector3(-0.38 + cam_pitch * 0.5, cam_yaw, 0.0)
 		brazo3.clear_excluded_objects()
 		brazo3.add_excluded_object(get_rid())
+
+
+# ----------------------------------------------------------------------
+#  Giro sobre el eje (A/D parado) y giro de 180° con Tab
+# ----------------------------------------------------------------------
+
+func _pedir_giro() -> void:
+	if giro_auto > 0.0:
+		return
+	if dentro:
+		_avisar("Sacá las uñas del palet antes de girar")
+		return
+	if absf(vel) > 0.3:
+		_avisar("Pará para girar")
+		return
+	base_vieja = cam_yaw
+	giro_hecho = 0.0
+	giro_auto = PI
+	modo_carga = not modo_carga
+	_avisar("Modo CARGA: mirás las uñas, W entra al rack" if modo_carga else "Modo TRASLADO: uñas atrás, W hacia donde mirás")
+
+
+func _girar_en_eje(delta: float) -> void:
+	var paso := 0.0
+	if giro_auto > 0.0:
+		vel = move_toward(vel, 0.0, FRENO_MANO * delta)
+		direccion = move_toward(direccion, DIR_MAX, DIR_VEL * delta)
+		var v := GIRO_AUTO_VEL * (0.6 if palet and altura > 1.5 else 1.0)
+		paso = minf(v * delta, giro_auto)
+	elif absf(pivot) > 0.001:
+		paso = pivot * delta
+	if paso == 0.0:
+		return
+	var choca_antes := test_move(global_transform, Vector3(0, 0.02, 0))
+	var antes := global_transform
+	rotate_y(paso)
+	var choca := test_move(global_transform, Vector3(0, 0.02, 0)) and not choca_antes
+	if choca or _chocan_unas():
+		global_transform = antes
+		pivot = 0.0
+		if giro_auto > 0.0:
+			# no entra: vuelve al modo de antes con la vista donde quedó
+			modo_carga = not modo_carga
+			cam_yaw = base_vieja - giro_hecho
+			giro_auto = 0.0
+			_avisar("No hay lugar para girar: alejate un poco del rack")
+		return
+	if giro_auto > 0.0:
+		giro_auto -= paso
+		giro_hecho += paso
+		if giro_auto <= 0.0001:
+			giro_auto = 0.0
+			cam_yaw = 0.0 if modo_carga else PI
+			direccion = 0.0
 
 
 func _animar(delta: float) -> void:
@@ -510,7 +619,9 @@ func _subir() -> void:
 	jugador.process_mode = Node.PROCESS_MODE_DISABLED
 	jugador.collision_layer = 0
 	jugador.collision_mask = 0
-	cam_yaw = 0.0
+	modo_carga = false
+	giro_auto = 0.0
+	cam_yaw = PI
 	camara.current = true
 	_aplicar_camara()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -522,6 +633,7 @@ func _subir() -> void:
 func _bajar() -> void:
 	conduciendo = false
 	vel = 0.0
+	pivot = 0.0
 	_aplicar_camara()
 	if audio:
 		audio.stop()
