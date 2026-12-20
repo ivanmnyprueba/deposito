@@ -8,23 +8,20 @@ extends Node3D
 #   ----[N1]------[N2]-------------------------------------------------
 #   W |N1| D1 |N2| D2 |N3| D3 |N4| D4 |N5| E     (filas de racks)
 #   ...16 módulos por fila...
-#   -------------- pasillo de cabecera + PLAYA DE INGRESO -------------
+#   ---------------------- pasillo de cabecera norte -----------------
 #
 # Ubicaciones: N2-07D-C = pasillo N2, módulo 07, lado D (derecho mirando al
 # fondo), nivel C. Niveles: A piso (picking), B 1,9 m, C 3,8 m, D 5,7 m.
 # Lo que está en A lo usan los pickers; B, C y D son el pulmón.
 #
 # Tareas de la nave:
-#   REPOSICIÓN  una ubicación de picking (A) se queda sin stock: sacás el
-#               palet vacío y bajás el pulmón del mismo módulo.
-#   UBICACIÓN   llega un palet a la PLAYA DE INGRESO: lo subís a la ubicación
-#               libre que te piden.
-#   CANAL       en recepción, los palets recibidos se mandan al canal (Q) y
-#               los elevadoristas (Elevadorista.gd) los estiban arriba.
-#   PICKERS     van sacando cajas de los palets del nivel A; cuando uno se
-#               vacía hay que reponerlo bajando el pulmón (de arriba hacia abajo).
-#   EXPEDICIÓN  Tareas.gd pide palets completos de la nave para los pedidos
-#               (reservar_para_pedido); se cargan en el camión.
+#   UBICACIÓN   los palets que recepcionás en el CANAL (pasillo 1, al lado del
+#               portón 1) van a una posición ALTA (C o D) con el retráctil.
+#   PICKERS     van sacando cajas del nivel A; cuando un palet se vacía se lo
+#               llevan y hay que REPONER bajando el pulmón del mismo módulo.
+#   PEDIDOS     sacan cajas sueltas y palets completos del nivel A.
+#   COMPAÑEROS  si una tarea espera mucho, la hace Gonzalo o Richard
+#               (Elevadorista.gd).
 
 const XA := -3.6
 const XB := 29.5
@@ -58,7 +55,8 @@ const LIMITE_REPO := 240.0
 const Elev := preload("res://Elevadorista.gd")
 const Y_SUR := -32.4          # pasillo de cabecera (sur)
 const Y_NORTE := -62.0        # pasillo de cabecera (norte)
-const ESPERA_CORREDOR := Vector3(9.6, 0.0, -32.4)
+const MAX_REPOS := 3
+const ESPERA_COMPANERO := 90.0   # segundos que espera una tarea antes de que la haga un compañero
 const LIMITE_UBIC := 300.0
 const TOPE_NAVE := 6.2       # horquillas dentro de la nave
 const TOPE_VIEJO := 2.4      # en el depósito viejo (techo de 4 m)
@@ -75,16 +73,14 @@ var rng := RandomNumberGenerator.new()
 var listo := false
 
 var slots := {}              # código -> {code, fila, bahia, nivel, pos, sku, cara}
-var repo := {}               # tarea de reposición en curso
-var ubic := {}               # tarea de ubicación en curso
-var t_repo := 45.0
-var t_ubic := 90.0
+var repos: Array = []        # reposiciones en curso (arriba → A)
+var ubics: Array = []        # palets del canal que van a una posición alta
+var t_repo := 30.0
 var t_tick := 0.0
 var cooldown := 0.0
 var marcadores: Array = []   # {nodo, code, pal (opcional), tipo}
-var canal: Array = []        # palets mandados desde recepción: {pal, dest}
 var elevadoristas: Array = []
-var corredor: Node = null    # el pasillo 2 del depósito viejo es angosto: de a uno
+var corredor: Node = null    # el pasillo 1 (canal) es angosto: de a un elevadorista
 var sin_stock: Array = []    # ubicaciones A que vaciaron los pickers
 var t_pickers := 6.0
 var hud_nivel: Label
@@ -126,7 +122,6 @@ func _ready() -> void:
 	_racks()
 	_luces()
 	_carteles()
-	_playa_ingreso()
 	_llenar()
 	_crear_elevadoristas()
 	rng.randomize()
@@ -143,36 +138,25 @@ func _process(delta: float) -> void:
 	_tope_horquillas(delta)
 	_animar_marcadores(delta)
 	cooldown = maxf(0.0, cooldown - delta)
-	if not repo.is_empty():
-		repo["t"] += delta
-	if not ubic.is_empty():
-		ubic["t"] += delta
+	for r in repos:
+		r["t"] += delta
+	for u in ubics:
+		u["t"] += delta
 	t_tick -= delta
 	if t_tick > 0.0:
 		return
 	t_tick = 0.5
-	_programar(0.5)
+	t_repo -= 0.5
+	if t_repo <= 0.0 and repos.size() < MAX_REPOS:
+		_nueva_repo()
+		t_repo = rng.randf_range(25.0, 45.0)
 	_pickers(0.5)
-	_asignar_canal()
-	_revisar_repo()
-	_revisar_ubic()
+	_revisar_repos()
+	_revisar_ubics()
+	_companeros()
 	_limpiar_marcadores()
 
 
-func _programar(dt: float) -> void:
-	if repo.is_empty():
-		t_repo -= dt
-		if t_repo <= 0.0:
-			_nueva_repo()
-			t_repo = rng.randf_range(20.0, 35.0)
-	if ubic.is_empty():
-		t_ubic -= dt
-		if t_ubic <= 0.0:
-			_nueva_ubic()
-			t_ubic = rng.randf_range(90.0, 140.0)
-
-
-# El techo del depósito viejo es de 4 m: ahí las horquillas no suben tanto.
 func _tope_horquillas(delta: float) -> void:
 	aviso_techo = maxf(0.0, aviso_techo - delta)
 	var manejado: Node3D = null
@@ -207,69 +191,141 @@ func _tope_horquillas(delta: float) -> void:
 
 
 # ======================================================================
-#  Reposición
+#  Reposición: del pulmón (arriba) al picking (A, abajo)
 # ======================================================================
 
+func _ocupado_por_tarea(code: String) -> bool:
+	for r in repos:
+		if r["destino"] == code or r["origen"] == code:
+			return true
+	return false
+
+
 func _nueva_repo() -> void:
-	# Ubicaciones de picking vacías (o con el palet vacío) que tengan pulmón arriba.
-	# Primero las que acaban de vaciar los pickers.
+	# Ubicaciones de picking vacías que tengan pulmón arriba (primero las que vaciaron los pickers)
 	var orden: Array = sin_stock.duplicate()
+	var resto: Array = []
 	for code in slots:
 		if slots[code]["nivel"] == 0 and not orden.has(code):
-			orden.append(code)
-	var cands: Array = []
+			resto.append(code)
+	resto.shuffle()
+	orden.append_array(resto)
 	for code in orden:
+		if _ocupado_por_tarea(code) or ocupante(code) != null:
+			continue
 		var s: Dictionary = slots[code]
-		var a := ocupante(code)
-		if a != null and not a.has_meta("vacio"):
+		if s.has("reservado_por"):
 			continue
-		if a != null and a.has_meta("reservado"):
-			continue
-		for nv in [3, 2, 1]:
+		for nv in [1, 2, 3]:
 			var arriba := _code(s["fila"], s["bahia"], nv)
 			var pa := ocupante(arriba)
-			if pa and not pa.has_meta("reservado") and not pa.has_meta("vacio"):
-				cands.append([code, arriba, pa])
-				break
-		if cands.size() >= (1 if sin_stock.has(code) else 6):
-			break
-	if cands.is_empty():
-		return
-	var c: Array = cands[0] if sin_stock.has(cands[0][0]) else cands[rng.randi_range(0, cands.size() - 1)]
-	sin_stock.erase(c[0])
-	var pa: StaticBody3D = c[2]
-	pa.set_meta("reservado", "repo")
-	repo = {"destino": c[0], "origen": c[1], "sku": slots[c[0]]["sku"], "t": 0.0, "atrasado": false, "pal": pa}
-	_marcador(c[1], "BAJAR\n%s" % c[1], m_marcador_azul, pa)
-	_marcador(c[0], "REPONER\n%s" % c[0], m_marcador, null)
-	_toast("REPOSICIÓN: los pickers no tienen %s en %s. Bajá el pulmón de %s" % [slots[c[0]]["producto"], c[0], c[1]], Color(0.94, 0.72, 0.29))
+			if pa and not pa.has_meta("reservado"):
+				sin_stock.erase(code)
+				pa.set_meta("reservado", "repo")
+				s["reservado_por"] = "repo"
+				var r := {"destino": code, "origen": arriba, "sku": s["sku"], "t": 0.0, "atrasado": false, "pal": pa, "quien": null}
+				repos.append(r)
+				_marcador(arriba, "BAJAR\n%s" % arriba, m_marcador_azul, pa)
+				_marcador(code, "REPONER\n%s" % code, m_marcador, null)
+				_toast("REPOSICIÓN: sin %s en %s. Bajá el pulmón de %s" % [s["producto"], code, arriba], Color(0.94, 0.72, 0.29))
+				return
 
 
-# Los pickers van sacando cajas del nivel A
+func _revisar_repos() -> void:
+	for r in repos.duplicate():
+		var pa = r["pal"]
+		if pa == null or not is_instance_valid(pa):
+			_cerrar_repo(r)
+			continue
+		if r["quien"] == null and not r["atrasado"] and r["t"] > LIMITE_REPO:
+			r["atrasado"] = true
+			_sumar(-2.0, "Pickers esperando en %s" % r["destino"])
+		var p := ocupante(r["destino"])
+		if p == null:
+			continue
+		if str(p.get_meta("sku", "")) != r["sku"]:
+			if cooldown <= 0.0 and r["quien"] == null:
+				cooldown = 5.0
+				_toast("Ese palet no es de %s: va el pulmón del mismo módulo" % r["destino"], Color(0.95, 0.45, 0.35))
+			continue
+		_a_picking(p)
+		if r["quien"] == null:
+			_sumar(3.0 if r["atrasado"] else 5.0, "Reposición %s" % r["destino"])
+		else:
+			_toast("%s repuso %s" % [r["quien"].nombre, r["destino"]], Color(0.8, 0.85, 0.95))
+		_cerrar_repo(r)
+
+
+func _cerrar_repo(r: Dictionary) -> void:
+	var pa = r["pal"]
+	if pa != null and is_instance_valid(pa) and str(pa.get_meta("reservado", "")) == "repo":
+		pa.remove_meta("reservado")
+	(slots[r["destino"]] as Dictionary).erase("reservado_por")
+	_quitar_marcadores(r["destino"])
+	_quitar_marcadores(r["origen"])
+	repos.erase(r)
+
+
+# Un palet que llega al nivel A pasa a ser de picking
+func _a_picking(p: StaticBody3D) -> void:
+	p.remove_meta("reservado")
+	var st := rng.randi_range(18, 36)
+	p.set_meta("stock", st)
+	p.set_meta("stock_max", st)
+	_actualizar_carga(p)
+
+
+# Los pickers van sacando cajas del nivel A; el palet vacío se lo llevan ellos
 func _pickers(dt: float) -> void:
 	t_pickers -= dt
 	if t_pickers > 0.0:
 		return
-	t_pickers = rng.randf_range(4.0, 8.0)
+	t_pickers = rng.randf_range(4.0, 7.0)
 	var lista: Array = []
 	for code in slots:
 		if slots[code]["nivel"] != 0:
 			continue
 		var p := ocupante(code)
-		if p and not p.has_meta("vacio") and not p.has_meta("reservado") and int(p.get_meta("stock", 0)) > 0:
+		if p and not p.has_meta("reservado") and not p.has_meta("pedido_cajas") and int(p.get_meta("stock", 0)) > 0:
 			lista.append([code, p])
 	if lista.is_empty():
 		return
 	var c: Array = lista[rng.randi_range(0, lista.size() - 1)]
-	var p: StaticBody3D = c[1]
-	var st := int(p.get_meta("stock", 0)) - rng.randi_range(1, 3)
-	p.set_meta("stock", maxi(st, 0))
+	sacar_cajas(c[0], rng.randi_range(1, 3))
+
+
+# Saca cajas de la ubicación A (pickers o pedidos). Devuelve cuántas sacó.
+func sacar_cajas(code: String, n: int) -> int:
+	var p := ocupante(code)
+	if p == null:
+		return 0
+	var st := int(p.get_meta("stock", 0))
+	var k := mini(n, st)
+	st -= k
+	p.set_meta("stock", st)
 	if st <= 0:
-		_vaciar(p)
-		if not sin_stock.has(c[0]):
-			sin_stock.append(c[0])
+		_vaciar(p, code)
 	else:
 		_actualizar_carga(p)
+	return k
+
+
+func _vaciar(p: StaticBody3D, code: String) -> void:
+	p.set_meta("vacio", true)
+	var carga: Node3D = p.get_meta("malla_carga", null)
+	if carga:
+		carga.visible = false
+	for c in p.get_children():
+		if c is Label3D:
+			c.queue_free()
+	_alto(p, 0.14)
+	_rotulo_palet(p, "VACÍO", Color(0.9, 0.3, 0.25))
+	if not sin_stock.has(code):
+		sin_stock.append(code)
+	# El picker se lleva el palet vacío con la carretilla
+	get_tree().create_timer(3.0).timeout.connect(func():
+		if is_instance_valid(p) and p.get_parent() == main:
+			p.queue_free())
 
 
 func _actualizar_carga(p: StaticBody3D) -> void:
@@ -285,51 +341,12 @@ func _actualizar_carga(p: StaticBody3D) -> void:
 	_etiqueta_palet(p)
 
 
-func _revisar_repo() -> void:
-	if repo.is_empty():
-		return
-	if not repo["atrasado"] and repo["t"] > LIMITE_REPO:
-		repo["atrasado"] = true
-		_sumar(-3.0, "Pickers parados en %s" % repo["destino"])
-	var p := ocupante(repo["destino"])
-	if p == null:
-		return
-	if p.has_meta("vacio"):
-		return
-	if str(p.get_meta("sku", "")) != repo["sku"]:
-		if cooldown <= 0.0:
-			cooldown = 5.0
-			_toast("Ese palet no es de %s: va el pulmón del mismo módulo" % repo["destino"], Color(0.95, 0.45, 0.35))
-		return
-	p.remove_meta("reservado")
-	var st := rng.randi_range(18, 36)
-	p.set_meta("stock", st)
-	p.set_meta("stock_max", st)
-	_actualizar_carga(p)
-	_quitar_marcadores(repo["destino"])
-	_quitar_marcadores(repo["origen"])
-	_sumar(3.0 if repo["atrasado"] else 6.0, "Reposición %s" % repo["destino"])
-	repo = {}
-
-
-func _vaciar(p: StaticBody3D) -> void:
-	p.set_meta("vacio", true)
-	p.set_meta("stock", 0)
-	var carga: Node3D = p.get_meta("malla_carga", null)
-	if carga:
-		carga.visible = false
-	for c in p.get_children():
-		if c is Label3D:
-			c.queue_free()
-	_alto(p, 0.14)
-	_rotulo_palet(p, "VACÍO", Color(0.9, 0.3, 0.25))
-
-
 # ======================================================================
-#  Ubicación (de la playa de ingreso al rack)
+#  Ubicación: del canal de recepción a una posición ALTA
 # ======================================================================
 
-func _nueva_ubic() -> void:
+# Lo llama Tareas.gd cuando recepcionás un palet en el canal.
+func asignar_ubicacion(p: StaticBody3D) -> String:
 	var libres: Array = []
 	for code in slots:
 		var s: Dictionary = slots[code]
@@ -338,70 +355,70 @@ func _nueva_ubic() -> void:
 		if ocupante(code) == null:
 			libres.append(code)
 	if libres.is_empty():
-		return
-	# La playa tiene que estar libre
-	for p in get_tree().get_nodes_in_group("palets"):
-		if _dist_xz(p.global_position, INGRESO) < 1.3:
-			return
+		return ""
 	var dest: String = libres[rng.randi_range(0, libres.size() - 1)]
 	var s: Dictionary = slots[dest]
 	s["reservado_por"] = "ubic"
-	var p := _crear_palet(s["sku"], rng.randi_range(0, 3), rng.randf_range(0.9, 1.4))
-	main.add_child(p)
-	p.global_position = INGRESO
-	p.rotation_degrees.y = 90.0
 	p.set_meta("reservado", "ubic")
-	_rotulo_palet(p, "INGRESO\n%s\n→ %s" % [s["sku"], dest], Color(0.15, 0.25, 0.6))
-	ubic = {"pal": p, "destino": dest, "t": 0.0, "atrasado": false}
+	p.set_meta("sku", s["sku"])
+	p.set_meta("producto", s["producto"])
+	var u := {"pal": p, "destino": dest, "t": 0.0, "atrasado": false, "quien": null}
+	ubics.append(u)
+	_rotulo_palet(p, "UBICAR\n→ %s" % dest, Color(0.15, 0.25, 0.6))
 	_marcador(dest, "UBICAR\n%s" % dest, m_marcador, null)
-	_toast("UBICACIÓN: palet en la PLAYA DE INGRESO → %s" % dest, Color(0.94, 0.72, 0.29))
+	return dest
 
 
-func _revisar_ubic() -> void:
-	if ubic.is_empty():
-		return
-	var p: StaticBody3D = ubic["pal"]
-	if not is_instance_valid(p):
-		(slots[ubic["destino"]] as Dictionary).erase("reservado_por")
-		_quitar_marcadores(ubic["destino"])
-		ubic = {}
-		return
-	if not ubic["atrasado"] and ubic["t"] > LIMITE_UBIC:
-		ubic["atrasado"] = true
-		_sumar(-2.0, "Palet olvidado en la playa de ingreso")
-	var code := slot_de(p)
-	if code == "":
-		return
-	if code != ubic["destino"]:
-		if cooldown <= 0.0:
-			cooldown = 5.0
-			_toast("Ubicación equivocada: ese palet va en %s" % ubic["destino"], Color(0.95, 0.45, 0.35))
-		return
-	p.remove_meta("reservado")
-	for c in p.get_children():
-		if c is Label3D:
-			c.queue_free()
-	(slots[code] as Dictionary).erase("reservado_por")
-	_quitar_marcadores(code)
-	_sumar(3.0 if ubic["atrasado"] else 5.0, "Palet ubicado en %s" % code)
-	ubic = {}
+func _revisar_ubics() -> void:
+	for u in ubics.duplicate():
+		var p = u["pal"]
+		if p == null or not is_instance_valid(p):
+			_cerrar_ubic(u)
+			continue
+		if u["quien"] == null and not u["atrasado"] and u["t"] > LIMITE_UBIC:
+			u["atrasado"] = true
+			_sumar(-2.0, "Palet olvidado en el canal")
+		var code := slot_de(p)
+		if code == "":
+			continue
+		if code != u["destino"]:
+			if cooldown <= 0.0 and u["quien"] == null:
+				cooldown = 5.0
+				_toast("Ubicación equivocada: ese palet va en %s" % u["destino"], Color(0.95, 0.45, 0.35))
+			continue
+		p.remove_meta("reservado")
+		for c in p.get_children():
+			if c is Label3D:
+				c.queue_free()
+		if u["quien"] == null:
+			_sumar(3.0 if u["atrasado"] else 5.0, "Palet ubicado en %s" % code)
+		else:
+			_toast("%s ubicó un palet en %s" % [u["quien"].nombre, code], Color(0.8, 0.85, 0.95))
+		_cerrar_ubic(u)
+
+
+func _cerrar_ubic(u: Dictionary) -> void:
+	(slots[u["destino"]] as Dictionary).erase("reservado_por")
+	_quitar_marcadores(u["destino"])
+	ubics.erase(u)
 
 
 # ======================================================================
 #  Para los pedidos (lo llama Tareas.gd)
 # ======================================================================
 
-# Reserva n palets completos del pulmón (niveles B-D) para un pedido.
+# Palets completos para un pedido: salen del nivel A (el picker los saca con
+# la carretilla y los carga en el camión).
 func reservar_para_pedido(id: int, n: int) -> Array:
 	var res: Array = []
 	if not listo:
 		return res
 	var cands: Array = []
 	for code in slots:
-		if slots[code]["nivel"] == 0:
+		if slots[code]["nivel"] != 0 or _ocupado_por_tarea(code):
 			continue
 		var p := ocupante(code)
-		if p and not p.has_meta("reservado") and not p.has_meta("vacio"):
+		if p and not p.has_meta("reservado") and not p.has_meta("pedido_cajas") and int(p.get_meta("stock", 0)) >= 8:
 			cands.append([code, p])
 	for _i in n:
 		if cands.is_empty():
@@ -412,41 +429,55 @@ func reservar_para_pedido(id: int, n: int) -> Array:
 		var p: StaticBody3D = c[1]
 		p.set_meta("reservado", "pedido")
 		p.set_meta("pedido", id)
+		p.remove_meta("stock")
+		for l in p.get_children():
+			if l is Label3D:
+				l.queue_free()
 		_rotulo_palet(p, "PED %04d\n%s" % [id, c[0]], Color(0.75, 0.1, 0.08))
 		_marcador(c[0], "PED %04d\n%s" % [id, c[0]], m_marcador_azul, p)
+		if not sin_stock.has(c[0]):
+			sin_stock.append(c[0])
 		res.append({"pal": p, "loc": c[0]})
 	return res
 
 
+# Ubicaciones A con stock para sacar cajas sueltas de un pedido
+func ubicaciones_picking(n: int, minimo: int) -> Array:
+	var res: Array = []
+	for code in slots:
+		if slots[code]["nivel"] != 0 or _ocupado_por_tarea(code):
+			continue
+		var p := ocupante(code)
+		if p and not p.has_meta("reservado") and not p.has_meta("pedido_cajas") and int(p.get_meta("stock", 0)) >= minimo:
+			res.append(code)
+	res.shuffle()
+	return res.slice(0, n)
+
+
+# Punto en el pasillo frente a una ubicación (para el picking a pie)
+func frente_de(code: String) -> Vector3:
+	var s: Dictionary = slots[code]
+	var f: Dictionary = FILAS[s["fila"]]
+	return Vector3(float(s["cara"]) + int(f["dir"]) * 0.05, 0.0, (s["pos"] as Vector3).z)
+
+
+func dir_de(code: String) -> int:
+	return int(FILAS[slots[code]["fila"]]["dir"])
+
+
 func lineas_hud() -> Array[String]:
 	var l: Array[String] = []
-	if not repo.is_empty():
-		l.append("REPOSICIÓN %s   %s" % [repo["destino"], _reloj(repo["t"], LIMITE_REPO)])
-		var pa: StaticBody3D = repo["pal"]
-		var bajado: bool = is_instance_valid(pa) and slot_de(pa) != repo["origen"]
-		var vac := ocupante(repo["destino"])
-		var libre: bool = vac == null or not vac.has_meta("vacio") or str(vac.get_meta("sku", "")) == ""
-		l.append(" [%s] sacar el palet vacío de %s" % ["x" if libre else " ", repo["destino"]])
-		l.append(" [%s] bajar el pulmón de %s" % ["x" if bajado else " ", repo["origen"]])
-		l.append(" [ ] dejarlo en %s" % repo["destino"])
-	var en_camino := 0
-	for e in elevadoristas:
-		if not e.libre():
-			en_camino += 1
-	if not canal.is_empty() or en_camino > 0:
-		if not l.is_empty():
-			l.append("")
-		l.append("CANAL: %d esperando · %d elevadorista%s trabajando" % [canal.size(), en_camino, "" if en_camino == 1 else "s"])
-	if not ubic.is_empty():
-		if not l.is_empty():
-			l.append("")
-		l.append("UBICACIÓN   %s" % _reloj(ubic["t"], LIMITE_UBIC))
-		l.append(" [ ] PLAYA DE INGRESO → %s" % ubic["destino"])
+	for r in repos:
+		var quien := "" if r["quien"] == null else "  (%s)" % r["quien"].nombre
+		l.append("REPONER %s ← %s  %s%s" % [r["destino"], r["origen"], _reloj(r["t"], LIMITE_REPO), quien])
+	for u in ubics:
+		var quien := "" if u["quien"] == null else "  (%s)" % u["quien"].nombre
+		l.append("UBICAR canal → %s  %s%s" % [u["destino"], _reloj(u["t"], LIMITE_UBIC), quien])
 	return l
 
 
 # ======================================================================
-#  Canal de recepción y elevadoristas
+#  Compañeros elevadoristas
 # ======================================================================
 
 func _crear_elevadoristas() -> void:
@@ -462,44 +493,36 @@ func _crear_elevadoristas() -> void:
 		elevadoristas.append(e)
 
 
-# Lo llama Tareas.gd cuando en recepción apretás Q sobre un palet recibido.
-func mandar_al_canal(p: StaticBody3D) -> String:
-	var libres: Array = []
-	for code in slots:
-		var s: Dictionary = slots[code]
-		if s["nivel"] == 0 or s.has("reservado_por"):
-			continue
-		if ocupante(code) == null:
-			libres.append(code)
-	if libres.is_empty():
-		return ""
-	var dest: String = libres[rng.randi_range(0, libres.size() - 1)]
-	(slots[dest] as Dictionary)["reservado_por"] = "canal"
-	p.set_meta("canal", dest)
-	p.set_meta("reservado", "canal")
-	for c in p.get_children():
-		if c is Label3D:
-			c.queue_free()
-	_rotulo_palet(p, "CANAL\n→ %s" % dest, Color(0.15, 0.25, 0.6))
-	canal.append({"pal": p, "dest": dest})
-	return dest
-
-
-func _asignar_canal() -> void:
-	while not canal.is_empty():
-		var libre: Node = null
-		for e in elevadoristas:
-			if e.libre():
-				libre = e
-				break
-		if libre == null:
+# Si una tarea queda esperando, la agarra un compañero libre
+func _companeros() -> void:
+	var libre: Node = null
+	for e in elevadoristas:
+		if e.libre():
+			libre = e
+			break
+	if libre == null:
+		return
+	for u in ubics:
+		var p = u["pal"]
+		if u["quien"] == null and u["t"] > ESPERA_COMPANERO and is_instance_valid(p) and p.get_parent() == main and _en_canal(p) >= 0:
+			u["quien"] = libre
+			libre.asignar({"pal": p, "desde": {"canal": _en_canal(p)}, "dest": u["destino"]})
+			_toast("%s va a ubicar un palet del canal" % libre.nombre, Color(0.8, 0.85, 0.95))
 			return
-		var t: Dictionary = canal.pop_front()
-		if not is_instance_valid(t["pal"]):
-			(slots[t["dest"]] as Dictionary).erase("reservado_por")
-			continue
-		libre.asignar(t)
-		_toast("%s va a buscar el palet del canal" % libre.nombre, Color(0.8, 0.85, 0.95))
+	for r in repos:
+		var pa = r["pal"]
+		if r["quien"] == null and r["t"] > ESPERA_COMPANERO * 0.8 and is_instance_valid(pa) and slot_de(pa) == r["origen"] and ocupante(r["destino"]) == null:
+			r["quien"] = libre
+			libre.asignar({"pal": pa, "desde": {"slot": r["origen"]}, "dest": r["destino"]})
+			_toast("%s va a bajar el pulmón de %s" % [libre.nombre, r["origen"]], Color(0.8, 0.85, 0.95))
+			return
+
+
+# Índice del lugar del canal donde está el palet (-1 si no está en el canal)
+func _en_canal(p: Node3D) -> int:
+	if tareas == null or not tareas.has_method("lugar_canal"):
+		return -1
+	return int(tareas.call("lugar_canal", p.global_position))
 
 
 func tomar_corredor(e: Node) -> bool:
@@ -514,106 +537,153 @@ func soltar_corredor(e: Node) -> void:
 		corredor = null
 
 
+# Un compañero deja el palet en su lugar
 func estibar(p: Node3D, dest: String) -> void:
 	var s: Dictionary = slots[dest]
 	p.reparent(main)
 	p.global_position = s["pos"]
 	p.global_rotation = Vector3(0.0, PI / 2.0, 0.0)
 	(p as CollisionObject3D).collision_layer = 1
-	p.remove_meta("reservado")
-	p.remove_meta("canal")
-	p.set_meta("sku", s["sku"])
-	p.set_meta("nave", true)
-	for c in p.get_children():
-		if c is Label3D:
-			c.queue_free()
-	s.erase("reservado_por")
 
 
 func trabajo_perdido(e: Node, t: Dictionary) -> void:
 	soltar_corredor(e)
-	if slots.has(t.get("dest", "")):
-		(slots[t["dest"]] as Dictionary).erase("reservado_por")
-	var p = t.get("pal")
-	if p != null and is_instance_valid(p):
-		p.remove_meta("canal")
-		p.remove_meta("reservado")
+	for u in ubics:
+		if u["quien"] == e:
+			u["quien"] = null
+	for r in repos:
+		if r["quien"] == e:
+			r["quien"] = null
 
 
-# Ruta completa: casa → corredor → recepción (toma el palet) → nave → ubicación → casa
+func trabajo_terminado(e: Node) -> void:
+	soltar_corredor(e)
+
+
+# Rutas por el depósito. Red de pasillos: cabecera sur de la nave, pasillos
+# N1..N5, paso 1 y pasillo 1 del depósito viejo (donde está el canal).
 func ruta_elevador(e: Node3D, t: Dictionary) -> Array:
 	var r: Array = []
-	var pal: Node3D = t["pal"]
-	var s: Dictionary = slots[t["dest"]]
-	var desde: Vector3 = e.position
-	if desde.z < -50.0:
-		r.append({"p": Vector3(desde.x - 2.0, 0, Y_NORTE)})
+	var c: Vector3 = e.position
+	c = _salir_de_casa(e, r, c)
+	var desde: Dictionary = t["desde"]
+	if desde.has("canal"):
+		var z: float = tareas.call("z_canal", int(desde["canal"]))
+		c = _a_pasillo1(r, c, z)
+		var cx: float = tareas.get("CANAL_X")
+		r.append({"yaw": PI / 2.0})                       # mira al oeste, al canal
+		r.append({"p": Vector3(cx + 1.55, 0, z)})
+		r.append({"tomar": true})
+		r.append({"h": 0.12})
+		r.append({"p": Vector3(0.0, 0, z), "rev": true})
+		c = Vector3(0.0, 0, z)
+		c = _de_pasillo1(r, c)
+	else:
+		c = _a_ubicacion(r, c, desde["slot"], true)
+	c = _a_ubicacion(r, c, t["dest"], false)
+	r.append_array(_tramo_casa(e, c))
+	return r
+
+
+func _salir_de_casa(e: Node3D, r: Array, c: Vector3) -> Vector3:
+	var casa: Vector3 = e.get("casa")
+	if absf(c.x - casa.x) < 0.5 and absf(c.z - casa.z) < 0.5:
+		r.append({"p": Vector3(casa.x - 2.0, 0, casa.z)})
+		var zc := Y_NORTE if casa.z < -50.0 else Y_SUR
+		r.append({"p": Vector3(casa.x - 2.0, 0, zc)})
+		return Vector3(casa.x - 2.0, 0, zc)
+	return c
+
+
+# Lleva hasta la cabecera (norte o sur) del pasillo donde estás
+func _a_cabecera(r: Array, c: Vector3, z_cab: float) -> Vector3:
+	if absf(c.z - z_cab) > 0.05:
+		r.append({"p": Vector3(c.x, 0, z_cab)})
+	return Vector3(c.x, 0, z_cab)
+
+
+func _a_pasillo1(r: Array, c: Vector3, z: float) -> Vector3:
+	if c.z < Y_SUR - 0.5 and c.z > Y_NORTE - 3.0:
+		pass
+	if c.z <= Y_NORTE + 0.1:
+		# Desde la cabecera norte bajamos por el pasillo N3
 		r.append({"p": Vector3(PASILLOS_X[2], 0, Y_NORTE)})
 		r.append({"p": Vector3(PASILLOS_X[2], 0, Y_SUR)})
-	r.append({"p": ESPERA_CORREDOR})
+		c = Vector3(PASILLOS_X[2], 0, Y_SUR)
+	c = _a_cabecera(r, c, Y_SUR)
+	r.append({"p": Vector3(PASILLOS_X[0], 0, Y_SUR)})
 	r.append({"lock": true})
-	r.append({"p": Vector3(6.95, 0, Y_SUR)})
-	r.append({"p": Vector3(6.95, 0, -30.9)})
-	r.append({"p": Vector3(6.0, 0, -29.2)})
-	var frente := Vector3(6.0, 0, -3.2)
-	r.append({"p": frente})
-	# Acercarse al palet de frente, por el lado más cómodo
-	var g := pal.global_position
-	g.y = 0.0
-	var zb := pal.global_transform.basis.z
-	zb.y = 0.0
-	zb = zb.normalized()
-	var lado := 1.0 if (g + zb * 1.55).distance_to(frente) < (g - zb * 1.55).distance_to(frente) else -1.0
-	var ap := g + zb * lado * 1.55
-	var pre := g + zb * lado * 2.9
-	r.append({"p": pre})
-	r.append({"p": ap})
-	r.append({"tomar": true})
-	r.append({"p": pre, "rev": true})
-	r.append({"p": frente})
-	r.append({"p": Vector3(6.0, 0, -29.2)})
-	r.append({"p": Vector3(6.95, 0, -30.9)})
-	r.append({"p": Vector3(6.95, 0, Y_SUR)})
-	# A la ubicación
+	r.append({"p": Vector3(PASILLOS_X[0], 0, -30.9)})
+	r.append({"p": Vector3(0.0, 0, -29.2)})
+	r.append({"p": Vector3(0.0, 0, z)})
+	return Vector3(0.0, 0, z)
+
+
+func _de_pasillo1(r: Array, c: Vector3) -> Vector3:
+	r.append({"p": Vector3(0.0, 0, -29.2)})
+	r.append({"p": Vector3(PASILLOS_X[0], 0, -30.9)})
+	r.append({"p": Vector3(PASILLOS_X[0], 0, Y_SUR)})
+	r.append({"unlock": true})
+	return Vector3(PASILLOS_X[0], 0, Y_SUR)
+
+
+# Va a una ubicación, toma (tomar=true) o deja el palet, y vuelve a la cabecera
+func _a_ubicacion(r: Array, c: Vector3, code: String, tomar: bool) -> Vector3:
+	var s: Dictionary = slots[code]
 	var f: Dictionary = FILAS[s["fila"]]
 	var dir: int = f["dir"]
 	var ax: float = PASILLOS_X[int(f["p"]) - 1]
 	var pos: Vector3 = s["pos"]
-	r.append({"p": Vector3(ax, 0, Y_SUR)})
-	r.append({"unlock": true})
+	if absf(c.x - ax) > 0.05:
+		var zc := Y_NORTE if c.z < (Y_SUR + Y_NORTE) / 2.0 else Y_SUR
+		c = _a_cabecera(r, c, zc)
+		r.append({"p": Vector3(ax, 0, zc)})
 	r.append({"p": Vector3(ax, 0, pos.z)})
 	r.append({"yaw": dir * PI / 2.0})
-	r.append({"h": pos.y + 0.03})
-	r.append({"p": Vector3(pos.x + dir * 1.55, 0, pos.z)})
-	r.append({"dejar": true})
-	r.append({"p": Vector3(ax, 0, pos.z), "rev": true})
-	r.append({"h": 0.0})
-	if e.get("casa").z < -50.0:
-		r.append({"p": Vector3(ax, 0, Y_NORTE)})
+	if tomar:
+		r.append({"h": maxf(0.0, pos.y - 0.05)})
+		r.append({"p": Vector3(pos.x + dir * 1.55, 0, pos.z)})
+		r.append({"tomar": true})
+		r.append({"h": pos.y + 0.1})
+		r.append({"p": Vector3(ax, 0, pos.z), "rev": true})
+		r.append({"h": 0.12})
 	else:
-		r.append({"p": Vector3(ax, 0, Y_SUR)})
-	r.append_array(_tramo_casa(e))
-	return r
+		r.append({"h": pos.y + 0.03})
+		r.append({"p": Vector3(pos.x + dir * 1.55, 0, pos.z)})
+		r.append({"dejar": true})
+		r.append({"p": Vector3(ax, 0, pos.z), "rev": true})
+		r.append({"h": 0.0})
+	return Vector3(ax, 0, pos.z)
 
 
 func ruta_a_casa(e: Node3D) -> Array:
 	var r: Array = []
 	if float(e.get("altura")) > 0.0:
 		r.append({"h": 0.0})
-	if e.position.z > -30.5:
-		# Está en el depósito viejo: vuelve por el pasillo 2
-		r.append({"p": Vector3(6.0, 0, -3.2)})
-		r.append({"p": Vector3(6.0, 0, -29.2)})
-		r.append({"p": Vector3(6.95, 0, -30.9)})
-		r.append({"p": Vector3(6.95, 0, Y_SUR)})
+	var c: Vector3 = e.position
+	if c.z > -30.5:
+		r.append({"p": Vector3(0.0, 0, c.z)})
+		c = _de_pasillo1(r, Vector3(0.0, 0, c.z))
 	r.append({"unlock": true})
-	r.append_array(_tramo_casa(e))
+	r.append_array(_tramo_casa(e, c))
 	return r
 
 
-func _tramo_casa(e: Node3D) -> Array:
+func _tramo_casa(e: Node3D, c: Vector3) -> Array:
+	var r: Array = []
 	var casa: Vector3 = e.get("casa")
-	return [{"p": Vector3(casa.x - 2.0, 0, casa.z)}, {"p": casa}, {"yaw": float(e.get("casa_yaw"))}, {"fin": true}]
+	var zc := Y_NORTE if casa.z < -50.0 else Y_SUR
+	if c.z < Y_SUR - 0.5 and c.z > Y_NORTE + 0.5:
+		r.append({"p": Vector3(c.x, 0, zc)})
+	elif absf(c.z - zc) > 0.5:
+		# Está en la otra cabecera: cruza por su pasillo
+		r.append({"p": Vector3(c.x, 0, zc)})
+	r.append({"p": Vector3(casa.x - 2.0, 0, zc)})
+	r.append({"p": Vector3(casa.x - 2.0, 0, casa.z)})
+	r.append({"p": casa})
+	r.append({"yaw": float(e.get("casa_yaw"))})
+	r.append({"fin": true})
+	return r
 
 
 # ======================================================================

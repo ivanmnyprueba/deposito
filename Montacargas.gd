@@ -38,7 +38,9 @@ var mastil2: Node3D           # mástil interior (telescópico)
 var vel_horq := 0.0
 var direccion := 0.0          # ángulo actual de las ruedas traseras (rad)
 var mira_yaw := 0.0           # la cámara mira al frente (o atrás en reversa)
-var volante_in := 0.0         # -1..1: el mouse mueve el volante
+var volante_in := 0.0         # -1..1: A / D mueven el volante
+var horq_obj := 0.0           # el mouse ↕ marca a qué altura van las horquillas
+var t_s := 0.0                # cuánto hace que mantenés la S
 var mira_pitch := 0.0
 var cabeceo := 0.0            # la cabina se va para adelante al frenar
 var rolido := 0.0
@@ -92,7 +94,7 @@ func _process(delta: float) -> void:
 		aviso.visible = true
 		var kmh := absf(vel) * 3.6
 		var modo := "  PRECISIÓN" if Input.is_physical_key_pressed(KEY_SHIFT) else ""
-		aviso.text = "%d km/h  ·  horquillas %.2f m%s\nMouse ↔ volante, ↕ mirar | W acelera | S frena/atrás | Shift precisión | Espacio freno | R/F horquillas | C cámara | E bajarte" % [roundi(kmh), altura, modo]
+		aviso.text = "%d km/h  ·  horquillas %.2f m%s\nWASD | mouse ↕ horquillas | W acelera | S frena/atrás | Shift precisión | Espacio freno | R/F horquillas | C cámara | E bajarte" % [roundi(kmh), altura, modo]
 	elif _cerca():
 		aviso.visible = true
 		aviso.text = "[E] subir al montacargas"
@@ -125,8 +127,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var s := SENS_MOUSE * (0.55 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0)
-		volante_in = clampf(volante_in - event.relative.x * s * 1.6, -1.0, 1.0)
-		mira_pitch = clampf(mira_pitch - event.relative.y * s, deg_to_rad(-60.0), deg_to_rad(50.0))
+		horq_obj = clampf(horq_obj + event.relative.y * 0.0035, 0.0, minf(ALTURA_MAX, altura_tope))
 
 
 func _physics_process(delta: float) -> void:
@@ -163,10 +164,17 @@ func _physics_process(delta: float) -> void:
 		else:
 			vel = move_toward(vel, 0.0, RODADO * (1.3 if cargado else 1.0) * delta)
 
-		# Dirección: el mouse mueve el volante (la cámara sigue mirando al frente).
-		# Andando rápido el volante se endereza solo de a poco.
-		if absf(vel) > 1.5:
-			volante_in = move_toward(volante_in, 0.0, 0.3 * delta)
+		# Dirección con A / D (al soltar vuelve al centro); la cámara mira al frente
+		var lado := 0.0
+		if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+			lado += 1.0
+		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+			lado -= 1.0
+		if lado != 0.0:
+			volante_in = clampf(volante_in + lado * (0.7 if precision else 1.4) * delta, -1.0, 1.0)
+		else:
+			volante_in = move_toward(volante_in, 0.0, 1.6 * delta)
+		t_s = t_s + delta if gas < 0.0 else 0.0
 		var objetivo := volante_in * DIR_MAX
 		var lim := lerpf(DIR_MAX, DIR_MAX_RAPIDO, clampf(absf(vel) / VEL_MAX, 0.0, 1.0))
 		if precision:
@@ -178,8 +186,12 @@ func _physics_process(delta: float) -> void:
 		var meta_h := 0.0
 		if Input.is_physical_key_pressed(KEY_R):
 			meta_h = HIDRAULICA
+			horq_obj = altura
 		elif Input.is_physical_key_pressed(KEY_F):
 			meta_h = -HIDRAULICA * 1.25
+			horq_obj = altura
+		elif absf(horq_obj - altura) > 0.01:
+			meta_h = HIDRAULICA * clampf((horq_obj - altura) * 4.0, -1.25, 1.0)
 		if precision:
 			meta_h *= 0.4
 		if cargado and meta_h > 0.0:
@@ -287,8 +299,13 @@ func _mover_camara(delta: float) -> void:
 	var vib := 0.0025 + 0.004 * clampf(absf(vel) / VEL_MAX, 0.0, 1.0)
 	camara.position = cam_base + Vector3(sin(t_vib * 53.0) * vib * 0.5, sin(t_vib * 71.0) * vib, 0.0)
 	# Al frente siempre; en reversa (primera persona) mira para atrás sola
-	var atras := vel < -0.15 or (vel <= 0.05 and (Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) and not Input.is_physical_key_pressed(KEY_W))
+	var atras := t_s > 1.0     # cámara de reversa: solo mientras mantenés la S
 	mira_yaw = lerp_angle(mira_yaw, PI if atras and not tercera else 0.0, 4.0 * delta)
+	# Con las horquillas arriba la vista sube sola para verlas
+	var meta_p := -0.08
+	if not atras and altura > 1.0:
+		meta_p = clampf(atan2(carro.global_position.y + 0.4 - camara.global_position.y, 2.6), -0.2, 0.95)
+	mira_pitch = lerpf(mira_pitch, meta_p, 3.0 * delta)
 	camara.rotation = Vector3(mira_pitch + cabeceo, mira_yaw, rolido)
 	camara.fov = lerpf(camara.fov, 75.0 + absf(vel) * 1.2, 3.0 * delta)
 	if tercera:
@@ -349,6 +366,7 @@ func _subir() -> void:
 	jugador.collision_mask = 0
 	mira_yaw = 0.0
 	mira_pitch = 0.0
+	horq_obj = altura
 	camara.rotation = Vector3.ZERO
 	camara.current = true
 	_aplicar_camara()

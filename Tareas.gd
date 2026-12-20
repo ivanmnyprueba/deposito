@@ -25,7 +25,13 @@ const PORTONES := [
 	{"x": 12.0, "nombre": "PORTÓN 2", "uso": "EXPEDICIÓN"},
 ]
 const Z_CAMION := 1.2                         # donde queda la cola del camión estacionado
-const ZONA_REC := Rect2(1.9, -2.5, 4.7, 2.3)  # x, z (mínimos) y tamaño
+# CANAL de recepción: 8 lugares en fila en el pasillo 1, al lado del portón 1.
+# Ahí quedan los palets que bajás del camión hasta que los ubican arriba.
+const CANAL_X := -1.85
+const CANAL_Z0 := -2.6
+const CANAL_PASO := 1.3
+const CANAL_N := 8
+const ZONA_REC := Rect2(-2.6, -12.45, 1.5, 10.55)  # el canal (x, z mínimos y tamaño)
 const ENVOLVEDORA := Vector3(13.4, 0.0, -3.2)
 const VACIOS := Vector3(-2.75, 0.0, -1.0)
 const LETRAS_Z := {"A": -3.0, "B": -5.6, "C": -8.2, "D": -10.8, "E": -16.0, "F": -18.6, "G": -21.2}
@@ -59,6 +65,9 @@ var n_pedido := 472
 var n_descarga := 0
 var t_prox_pedido := 15.0
 var t_prox_descarga := 80.0
+var abierto := {}                   # camión abierto en el patio (se descarga de costado con la Hangcha)
+var t_prox_abierto := 120.0
+var n_abierto := 0
 var aviso_cooldown := 0.0
 var animando_caja := false          # mientras la caja vuela del rack al palet
 var marcadores := {}                # loc -> Node3D (flecha + cartel sobre la ubicación)
@@ -146,7 +155,7 @@ func _ready() -> void:
 	_crear_vacios()
 	_crear_recepcion()
 	_carteles_ubicaciones()
-	paleteras.append(_crear_paletera(Vector3(-2.0, 0.0, -3.1), 0.0, "1"))
+	paleteras.append(_crear_paletera(Vector3(2.0, 0.0, -3.0), 0.0, "1"))
 	paleteras.append(_crear_paletera(Vector3(10.05, 0.0, -4.4), 0.0, "2"))
 	listo = true
 	_toast("Turno noche: atento a los pedidos y a los camiones", Color(0.95, 0.94, 0.84))
@@ -172,6 +181,7 @@ func _process(delta: float) -> void:
 		_programar(delta)
 		_revisar_pedido(delta)
 		_revisar_descarga(delta)
+		_revisar_abierto(delta)
 	_revisar_camiones_salida()
 	_actualizar_hud(delta)
 	_actualizar_marcadores(delta)
@@ -293,16 +303,26 @@ func _nuevo_pedido() -> void:
 		items.append({"loc": loc, "rack": rack, "letra": letra, "cant": cant, "hechos": 0,
 			"pesada": heavy, "oculta": oculta})
 		total += cant
-	# Orden del recorrido: del frente al fondo (de lo pesado a lo liviano)
-	items.sort_custom(func(a, b): return LETRAS_Z[a["letra"]] > LETRAS_Z[b["letra"]])
+	# Cajas sueltas del nivel A de la nave alta (livianas, van arriba)
+	var nave := main.get_node_or_null("Nave")
+	if nave and nave.has_method("ubicaciones_picking"):
+		for code in nave.ubicaciones_picking(rng.randi_range(1, 2), 4):
+			var cant := rng.randi_range(1, 3)
+			var pn = nave.ocupante(code)
+			if pn:
+				pn.set_meta("pedido_cajas", n_pedido)
+			items.append({"loc": code, "rack": "NAVE", "letra": code, "cant": cant, "hechos": 0,
+				"pesada": false, "oculta": false})
+			total += cant
+	# Orden del recorrido: del frente al fondo (de lo pesado a lo liviano), la nave al final
+	items.sort_custom(func(a, b): return _orden_item(a) > _orden_item(b))
 	pedido = {
 		"id": n_pedido, "items": items, "total": total, "cajas": [], "palet": null,
 		"estado": "preparar", "tiempo": 0.0, "errores": 0, "armado": -1.0, "film": -1.0,
 		"atrasado": false, "orden_mal": false,
 	}
-	# Palets completos que salen de la nave alta (hay que bajarlos con el montacargas)
+	# Palets completos del nivel A de la nave (el picker los saca con la paletera)
 	var completos: Array = []
-	var nave := main.get_node_or_null("Nave")
 	if nave and nave.has_method("reservar_para_pedido"):
 		completos = nave.reservar_para_pedido(n_pedido, rng.randi_range(1, 2))
 	# Plan de carga: lo pesado al fondo del camión, el palet armado adelante
@@ -318,12 +338,12 @@ func _nuevo_pedido() -> void:
 
 
 func _nueva_descarga() -> void:
-	if _pendientes_canal() > 0:
-		_sumar(-2.0, "Recepción ocupada: había palets sin mandar al canal")
+	if _palets_en_canal() >= 6:
+		_sumar(-2.0, "Canal lleno: ubicá los palets antes de que llegue otro camión")
 	n_descarga += 1
 	descarga = {"id": n_descarga, "palets": [], "tiempo": 0.0, "estado": "esperando", "atrasado": false}
 	_llamar_camion(0)
-	_toast("Llega un camión al PORTÓN 1: descargar a RECEPCIÓN", Color(0.94, 0.72, 0.29))
+	_toast("Llega un camión al PORTÓN 1: descargar al CANAL (pasillo 1)", Color(0.94, 0.72, 0.29))
 	_dialogo("camion_llega", null)
 
 
@@ -532,7 +552,7 @@ func _accion_q() -> Dictionary:
 		if not pedido.is_empty() and pedido["estado"] == "preparar":
 			var loc := _ubicacion_cercana(pos)
 			if loc != "":
-				var it_p := _pos_ubicacion(loc.substr(0, 2), loc.substr(3, 1))
+				var it_p := _pos_loc(loc)
 				var c := {"punto": it_p, "radio": RADIO_PICKING + 0.5, "suelto": true}
 				if paletera == null:
 					c["texto"] = "Necesitás una paletera con un palet [F]"; c["fn"] = nada
@@ -555,20 +575,12 @@ func _accion_q() -> Dictionary:
 			elif pedido["estado"] == "preparar":
 				cand.append({"texto": "Faltan cajas del pedido", "fn": nada, "punto": ENVOLVEDORA, "radio": 3.0, "suelto": true})
 
-		# Recepción: revisar cada palet que bajaste
-		if not descarga.is_empty() and descarga["estado"] == "bajando":
-			for pal in descarga["palets"]:
-				if not is_instance_valid(pal) or not _apoyado(pal) or pal.get_meta("recibido", false):
-					continue
+		# Recepción: revisar cada palet que bajaste al canal
+		for pal in get_tree().get_nodes_in_group("palets"):
+			if pal.has_meta("remito") and not pal.get_meta("recibido", false) and _apoyado(pal):
 				var g: Vector3 = pal.global_position
 				if ZONA_REC.has_point(Vector2(g.x, g.z)):
 					cand.append({"texto": "[Q] recepcionar palet (contar y revisar contra el remito)", "fn": _recepcionar.bind(pal), "punto": g + Vector3(0, 0.6, 0), "radio": 2.4})
-
-		# Canal: los palets recibidos se mandan a los elevadoristas
-		for pal in en_recepcion:
-			if not is_instance_valid(pal) or not _apoyado(pal) or pal.has_meta("canal"):
-				continue
-			cand.append({"texto": "[Q] mandar al CANAL (lo estiban los elevadoristas)", "fn": _mandar_canal.bind(pal), "punto": pal.global_position + Vector3(0, 0.6, 0), "radio": 2.4})
 
 		# Camionero
 		for p in portones:
@@ -645,8 +657,6 @@ func _respuesta_recepcion(n: int, pal: StaticBody3D) -> void:
 	var real: String = pal.get_meta("novedad")
 	var resp: String = ["ok", "faltan", "sobran", "dañada"][n]
 	pal.set_meta("recibido", true)
-	if not en_recepcion.has(pal):
-		en_recepcion.append(pal)
 	var l := Label3D.new()
 	l.text = "RECIBIDO"
 	l.font_size = 56
@@ -658,11 +668,18 @@ func _respuesta_recepcion(n: int, pal: StaticBody3D) -> void:
 	pal.add_child(l)
 	if resp == real:
 		_sumar(1.5, "Recepción correcta (%s)" % ("conforme" if real == "ok" else real))
-	else:
+	elif not descarga.is_empty():
 		descarga["errores"] = int(descarga.get("errores", 0)) + 1
 		var txt := {"ok": "estaba conforme", "faltan": "faltaban cajas", "sobran": "sobraban cajas", "dañada": "había una caja dañada"}
 		_sumar(-3.0, "Recepción mal: %s" % txt[real])
-	if _recibidos() >= descarga["palets"].size():
+	# Recibido: el sistema le da una posición alta
+	var nave := main.get_node_or_null("Nave")
+	if nave and nave.has_method("asignar_ubicacion"):
+		l.queue_free()
+		var dest: String = nave.asignar_ubicacion(pal)
+		if dest != "":
+			_toast("Recibido. Ubicalo con el retráctil en %s" % dest, Color(0.8, 0.9, 1.0))
+	if not descarga.is_empty() and descarga.has("palets") and _recibidos() >= descarga["palets"].size():
 		_toast("Todo recepcionado: firmale el remito al camionero", Color(0.94, 0.72, 0.29))
 
 
@@ -697,10 +714,6 @@ func _firmar_remito() -> void:
 	var lista: Array = descarga["palets"]
 	descarga = {}
 	t_prox_descarga = 150.0
-	for p in lista:
-		if is_instance_valid(p) and not en_recepcion.has(p) and not p.has_meta("canal"):
-			en_recepcion.append(p)
-	_toast("Mandá los palets recibidos al CANAL [Q] para que los elevadoristas los estiben", Color(0.94, 0.72, 0.29))
 
 
 func _preguntar(texto: String, opciones: Array, fn: Callable) -> void:
@@ -734,7 +747,26 @@ func _dist_xz(a: Vector3, b: Vector3) -> float:
 
 
 func _pos_ubicacion(rack: String, letra: String) -> Vector3:
+	if rack == "NAVE":
+		return main.get_node("Nave").frente_de(letra)
 	return Vector3(float(RACK_X[rack]), 0.0, float(LETRAS_Z[letra]))
+
+
+func _pos_loc(loc: String) -> Vector3:
+	if loc.begins_with("N"):
+		return _pos_ubicacion("NAVE", loc)
+	return _pos_ubicacion(loc.substr(0, 2), loc.substr(3, 1))
+
+
+func _orden_item(it: Dictionary) -> float:
+	return -999.0 if it["rack"] == "NAVE" else float(LETRAS_Z[it["letra"]])
+
+
+# -1 o 1: de qué lado del rack está el pasillo (las de la nave varían)
+func _lado_pasillo(rack: String, letra: String) -> float:
+	if rack == "NAVE":
+		return float(main.get_node("Nave").dir_de(letra))
+	return -1.0
 
 
 # La ubicación más cercana (en el mismo pasillo). Si alguna del pedido que
@@ -760,6 +792,16 @@ func _ubicacion_cercana(pos: Vector3) -> String:
 				if _falta_en_pedido(loc) and d < mejor_ped_d:
 					mejor_ped_d = d
 					mejor_ped = loc
+	# Ubicaciones A de la nave que están en el pedido
+	if not pedido.is_empty():
+		for it in pedido["items"]:
+			if it["rack"] != "NAVE" or it["hechos"] >= it["cant"]:
+				continue
+			var fp := _pos_ubicacion("NAVE", it["letra"])
+			var dn := _dist_xz(pos, fp)
+			if dn <= RADIO_PICKING and (pos.x - fp.x) * _lado_pasillo("NAVE", it["letra"]) > -0.1 and dn < mejor_ped_d:
+				mejor_ped_d = dn
+				mejor_ped = it["loc"]
 	return mejor_ped if mejor_ped != "" else mejor
 
 
@@ -778,6 +820,8 @@ func _animar_caja(rack: String, letra: String, c: Dictionary) -> void:
 	var base := _pos_ubicacion(rack, letra)
 	var nivel: float = [0.33, 1.33][rng.randi_range(0, 1)]
 	var desde := Vector3(base.x + 0.35, nivel + 0.18, base.z + rng.randf_range(-0.6, 0.6))
+	if rack == "NAVE":
+		desde = Vector3(base.x - _lado_pasillo(rack, letra) * 0.35, rng.randf_range(0.5, 0.8), base.z + rng.randf_range(-0.4, 0.4))
 	var caja := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(c["w"], c["h"], c["d"])
@@ -834,7 +878,10 @@ func _crear_marcador(rack: String, letra: String) -> Node3D:
 	var base := _pos_ubicacion(rack, letra)
 	var m := Node3D.new()
 	add_child(m)
-	m.global_position = Vector3(base.x - 0.9, 0.0, base.z)
+	var lado := _lado_pasillo(rack, letra)
+	m.global_position = Vector3(base.x + lado * 0.9, 0.0, base.z)
+	if lado > 0.0:
+		m.rotation_degrees.y = 180.0
 	var verde := m_marcador
 	# Zona pintada en el piso, frente al módulo
 	_caja(m, Vector3(0.2, 0.015, 0), Vector3(1.5, 0.01, 2.3), verde)
@@ -901,6 +948,13 @@ func _tomar_caja(loc: String) -> void:
 			var c := _datos_caja(it)
 			await _animar_caja(it["rack"], it["letra"], c)
 			animando_caja = false
+			if it["rack"] == "NAVE":
+				var nave := main.get_node_or_null("Nave")
+				if nave:
+					nave.sacar_cajas(it["letra"], 1)
+					var pn = nave.ocupante(it["letra"])
+					if pn and it["hechos"] + 1 >= it["cant"]:
+						pn.remove_meta("pedido_cajas")
 			if pedido.is_empty() or palet_mano == null:
 				jugador.set_physics_process(true)
 				return
@@ -1507,6 +1561,10 @@ func _mover_utileria() -> void:
 				c.position.x -= 0.55
 			elif absf(c.position.x - 14.0) < 0.05:
 				c.position.x += 0.95
+	# El pasillo 1 queda libre para el canal y el retráctil
+	for c in amp.get_children():
+		if c is StaticBody3D and c.is_in_group("palets") and absf(c.position.x - 1.6) < 0.05 and (absf(c.position.z + 6.0) < 0.05 or absf(c.position.z + 9.0) < 0.05):
+			c.queue_free()
 
 
 func _patio() -> void:
@@ -1725,20 +1783,185 @@ func _crear_vacios() -> void:
 
 
 func _crear_recepcion() -> void:
-	var r := ZONA_REC
 	var y := 0.007
-	_caja(self, Vector3(r.position.x + r.size.x / 2.0, y, r.position.y), Vector3(r.size.x, 0.012, 0.1), m_amarillo)
-	_caja(self, Vector3(r.position.x + r.size.x / 2.0, y, r.end.y), Vector3(r.size.x, 0.012, 0.1), m_amarillo)
-	_caja(self, Vector3(r.position.x, y, r.position.y + r.size.y / 2.0), Vector3(0.1, 0.012, r.size.y), m_amarillo)
-	_caja(self, Vector3(r.end.x, y, r.position.y + r.size.y / 2.0), Vector3(0.1, 0.012, r.size.y), m_amarillo)
+	for i in CANAL_N:
+		var z := z_canal(i)
+		for dz in [-0.66, 0.66]:
+			_caja(self, Vector3(CANAL_X, y, z + dz), Vector3(1.3, 0.012, 0.06), m_amarillo)
+		var l := Label3D.new()
+		l.text = "C%d" % (i + 1)
+		l.font_size = 72
+		l.pixel_size = 0.006
+		l.modulate = Color(0.95, 0.85, 0.3, 0.85)
+		l.rotation_degrees = Vector3(-90.0, 90.0, 0.0)
+		l.position = Vector3(CANAL_X + 0.75, 0.015, z)
+		add_child(l)
+	_caja(self, Vector3(CANAL_X + 0.68, y, (ZONA_REC.position.y + ZONA_REC.end.y) / 2.0), Vector3(0.06, 0.012, ZONA_REC.size.y), m_amarillo)
+	var t := Label3D.new()
+	t.text = "CANAL DE RECEPCIÓN"
+	t.font_size = 64
+	t.pixel_size = 0.006
+	t.modulate = Color(0.95, 0.85, 0.3)
+	t.outline_size = 10
+	t.position = Vector3(-2.43, 2.9, -7.2)
+	t.rotation_degrees.y = 90.0
+	add_child(t)
+
+
+func z_canal(i: int) -> float:
+	return CANAL_Z0 - CANAL_PASO * i
+
+
+# Lugar del canal (0..7) donde está ese punto, o -1
+func lugar_canal(g: Vector3) -> int:
+	if not ZONA_REC.has_point(Vector2(g.x, g.z)):
+		return -1
+	return clampi(roundi((CANAL_Z0 - g.z) / CANAL_PASO), 0, CANAL_N - 1)
+
+
+func _palets_en_canal() -> int:
+	var n := 0
+	for p in get_tree().get_nodes_in_group("palets"):
+		if p is Node3D and _apoyado(p) and lugar_canal((p as Node3D).global_position) >= 0:
+			n += 1
+	return n
+
+
+func _sin_recepcionar() -> int:
+	var n := 0
+	for p in get_tree().get_nodes_in_group("palets"):
+		if p.has_meta("remito") and not p.get_meta("recibido", false) and _apoyado(p) and lugar_canal((p as Node3D).global_position) >= 0:
+			n += 1
+	return n
+
+
+# ======================================================================
+#  Camión abierto (playo con lona corrida): se descarga de costado con la Hangcha
+# ======================================================================
+
+const ABIERTO_X := 7.2
+const ABIERTO_Z := 13.6
+const ABIERTO_ALTO := 1.1
+
+func _revisar_abierto(delta: float) -> void:
+	if abierto.is_empty():
+		t_prox_abierto -= delta
+		if t_prox_abierto <= 0.0:
+			_llega_abierto()
+		return
+	abierto["t"] += delta
+	if abierto["estado"] != "esperando":
+		return
+	var arriba := 0
+	for p in abierto["palets"]:
+		if is_instance_valid(p) and _en_caja_abierto(p):
+			arriba += 1
+	abierto["arriba"] = arriba
+	if arriba == 0:
+		_sumar(4.0 if abierto["t"] < 240.0 else 2.0, "Camión abierto descargado")
+		_toast("Camión abierto vacío. Llevá los palets al CANAL y recepcionalos", Color(0.94, 0.72, 0.29))
+		abierto["estado"] = "saliendo"
+		var cam: Node3D = abierto["cam"]
+		var t := create_tween()
+		t.tween_interval(2.0)
+		t.tween_property(cam, "position:z", 40.0, 7.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		t.tween_callback(func():
+			cam.queue_free()
+			abierto = {}
+			t_prox_abierto = rng.randf_range(220.0, 320.0))
+
+
+func _en_caja_abierto(p: Node3D) -> bool:
+	var g := p.global_position
+	return g.y > ABIERTO_ALTO - 0.2 and absf(g.x - ABIERTO_X) < 1.3 and absf(g.z - ABIERTO_Z) < 3.5
+
+
+func _llega_abierto() -> void:
+	n_abierto += 1
+	var cam := _crear_abierto()
+	cam.position = Vector3(ABIERTO_X, 0.0, 40.0)
+	add_child(cam)
+	var palets: Array = []
+	var zs := [-2.25, -0.75, 0.75, 2.25]
+	var n := rng.randi_range(3, 4)
+	for i in n:
+		var pal := _crear_palet(Vector3.ZERO, 90.0, rng.randi_range(0, 2), rng.randi_range(2, 3))
+		cam.add_child(pal)
+		pal.position = Vector3(0.0, ABIERTO_ALTO, zs[i])
+		_preparar_remito(pal, i, "A%d-%d" % [n_abierto, i + 1])
+		palets.append(pal)
+	abierto = {"id": n_abierto, "cam": cam, "palets": palets, "t": 0.0, "estado": "llegando", "arriba": n}
+	_toast("Llega un CAMIÓN ABIERTO al patio: descargalo de costado con la Hangcha", Color(0.94, 0.72, 0.29))
+	var t := create_tween()
+	t.tween_property(cam, "position:z", ABIERTO_Z, 7.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_callback(func():
+		# Ya estacionado: los palets pasan a ser del mundo (la Hangcha los puede agarrar)
+		for p in palets:
+			if is_instance_valid(p):
+				p.reparent(main)
+		abierto["estado"] = "esperando")
+
+
+func _crear_abierto() -> Node3D:
+	var cam := Node3D.new()
+	cam.add_to_group("no_unir")
+	var m_chasis := _mat(Color(0.12, 0.12, 0.13), 0.8)
+	var m_cab := _mat(Color(0.15, 0.35, 0.65), 0.5)
+	var m_lona := _mat(Color(0.75, 0.55, 0.15), 0.9)
+	var m_piso := _mat(Color(0.35, 0.27, 0.2), 0.9)
+	var m_goma := _mat(Color(0.04, 0.04, 0.04), 0.9)
+	var m_vidrio := _mat(Color(0.1, 0.15, 0.2), 0.1)
+	var cuerpo := StaticBody3D.new()
+	cam.add_child(cuerpo)
+	# Caja playa: piso a 1,1 m, largo 6,8 m (de z -3,4 a +3,4)
+	_caja(cam, Vector3(0, ABIERTO_ALTO - 0.08, 0), Vector3(2.45, 0.16, 6.8), m_piso)
+	_col_caja(cuerpo, Vector3(0, ABIERTO_ALTO - 0.08, 0), Vector3(2.45, 0.16, 6.8))
+	_caja(cam, Vector3(0, 0.75, 0.3), Vector3(1.0, 0.35, 8.6), m_chasis)
+	# Lona corrida del lado este (el oeste queda abierto para la Hangcha)
+	_caja(cam, Vector3(1.2, ABIERTO_ALTO + 1.25, 0), Vector3(0.05, 2.5, 6.8), m_lona)
+	_col_caja(cuerpo, Vector3(1.2, ABIERTO_ALTO + 1.25, 0), Vector3(0.05, 2.5, 6.8))
+	_caja(cam, Vector3(0, ABIERTO_ALTO + 2.5, 0), Vector3(2.45, 0.05, 6.8), m_lona)
+	for z in [-3.35, -1.1, 1.1, 3.35]:
+		_caja(cam, Vector3(-1.2, ABIERTO_ALTO + 1.25, z), Vector3(0.07, 2.5, 0.07), m_chasis)
+	# Lona recogida en las puntas
+	_caja(cam, Vector3(-1.2, ABIERTO_ALTO + 1.25, -3.2), Vector3(0.12, 2.5, 0.25), m_lona)
+	# Frente de la caja
+	_caja(cam, Vector3(0, ABIERTO_ALTO + 1.25, 3.4), Vector3(2.45, 2.5, 0.06), m_lona)
+	_col_caja(cuerpo, Vector3(0, ABIERTO_ALTO + 1.25, 3.4), Vector3(2.45, 2.5, 0.06))
+	# Cabina (hacia el sur, saliendo del patio)
+	_caja(cam, Vector3(0, 1.5, 4.7), Vector3(2.4, 2.2, 2.0), m_cab)
+	_col_caja(cuerpo, Vector3(0, 1.5, 4.7), Vector3(2.4, 2.2, 2.0))
+	_caja(cam, Vector3(0, 2.0, 5.71), Vector3(2.1, 0.8, 0.02), m_vidrio)
+	for z in [-2.4, -1.2, 4.6]:
+		for sx in [-1.05, 1.05]:
+			var r := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.5
+			cm.bottom_radius = 0.5
+			cm.height = 0.35
+			r.mesh = cm
+			r.material_override = m_goma
+			r.rotation_degrees.z = 90.0
+			r.position = Vector3(sx, 0.5, z)
+			cam.add_child(r)
 	var l := Label3D.new()
-	l.text = "RECEPCIÓN"
-	l.font_size = 96
+	l.text = "DESCARGA LATERAL"
+	l.font_size = 64
 	l.pixel_size = 0.006
-	l.modulate = Color(0.95, 0.85, 0.3, 0.8)
-	l.rotation_degrees.x = -90.0
-	l.position = Vector3(r.position.x + r.size.x / 2.0, 0.015, r.position.y + r.size.y / 2.0)
-	add_child(l)
+	l.position = Vector3(1.24, ABIERTO_ALTO + 1.6, 0)
+	l.rotation_degrees.y = 90.0
+	l.modulate = Color(0.1, 0.1, 0.1)
+	cam.add_child(l)
+	return cam
+
+
+func _col_caja(cuerpo: StaticBody3D, pos: Vector3, tam: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = tam
+	cs.shape = bs
+	cs.position = pos
+	cuerpo.add_child(cs)
 
 
 # ======================================================================
@@ -1786,7 +2009,7 @@ func _camion_llego(cam: Node3D) -> void:
 
 
 # Cada palet trae un remito; a veces la realidad no coincide
-func _preparar_remito(pal: StaticBody3D, k: int) -> void:
+func _preparar_remito(pal: StaticBody3D, k: int, codigo := "") -> void:
 	var cajas: Array = []
 	for c in pal.get_children():
 		if c is MeshInstance3D and c.position.y > 0.2:
@@ -1814,7 +2037,7 @@ func _preparar_remito(pal: StaticBody3D, k: int) -> void:
 		c.rotation.z = 0.08
 	pal.set_meta("remito", rem)
 	pal.set_meta("novedad", novedad)
-	pal.set_meta("codigo", "%d-%d" % [4400 + descarga["id"], k + 1])
+	pal.set_meta("codigo", codigo if codigo != "" else "%d-%d" % [4400 + descarga["id"], k + 1])
 	var l := Label3D.new()
 	l.text = "REMITO %s\n%d cajas" % [pal.get_meta("codigo"), rem]
 	l.font_size = 30
@@ -2214,7 +2437,7 @@ func _actualizar_hud(delta: float) -> void:
 		for it in pedido["items"]:
 			var ok: bool = it["hechos"] >= it["cant"]
 			var tag := "  HEAVY" if it["pesada"] and not it["oculta"] else ""
-			lineas.append(" [%s] %s  (%s)   %d/%d%s" % ["x" if ok else " ", it["loc"], PASILLO_DE[it["rack"]], it["hechos"], it["cant"], tag])
+			lineas.append(" [%s] %s  (%s)   %d/%d%s" % ["x" if ok else " ", it["loc"], ("nave " + it["loc"].substr(0, 2)) if it["rack"] == "NAVE" else PASILLO_DE[it["rack"]], it["hechos"], it["cant"], tag])
 		lineas.append(" [%s] film en la envolvedora" % ("x" if pedido["estado"] == "cargar" else " "))
 		for c in pedido.get("cargas", []):
 			lineas.append(" [%s] camión lugar %d: %s" % ["x" if c["ok"] else " ", c["lugar"] + 1, c["nombre"]])
@@ -2225,13 +2448,16 @@ func _actualizar_hud(delta: float) -> void:
 		else:
 			lineas.append("DESCARGA PORTÓN 1   %s" % _reloj(descarga["tiempo"], LIMITE_DESCARGA))
 			var tot: int = descarga["palets"].size()
-			lineas.append(" [%s] bajar palets a RECEPCIÓN  %d/%d" % ["x" if descarga.get("en_zona", 0) >= tot else " ", descarga.get("en_zona", 0), tot])
+			lineas.append(" [%s] bajar palets al CANAL  %d/%d" % ["x" if descarga.get("en_zona", 0) >= tot else " ", descarga.get("en_zona", 0), tot])
 			lineas.append(" [%s] recepcionar (contar y revisar)  %d/%d" % ["x" if _recibidos() >= tot else " ", _recibidos(), tot])
 			lineas.append(" [ ] firmar el remito con el camionero")
-	var pend := _pendientes_canal()
-	if pend > 0:
+	if not abierto.is_empty() and abierto["estado"] == "esperando":
 		lineas.append("")
-		lineas.append("RECEPCIÓN: %d palet%s para mandar al CANAL [Q]" % [pend, "" if pend == 1 else "s"])
+		lineas.append("CAMIÓN ABIERTO (patio): bajá los palets con la Hangcha [G]  quedan %d" % int(abierto.get("arriba", 0)))
+	var pend := _sin_recepcionar()
+	if pend > 0 and descarga.is_empty():
+		lineas.append("")
+		lineas.append("CANAL: %d palet%s sin recepcionar [Q]" % [pend, "" if pend == 1 else "s"])
 	var nave := main.get_node_or_null("Nave")
 	if nave and nave.has_method("lineas_hud"):
 		var ln: Array = nave.lineas_hud()

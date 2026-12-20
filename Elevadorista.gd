@@ -77,6 +77,7 @@ func _process(delta: float) -> void:
 	if paso.has("fin"):
 		ruta.pop_front()
 		trabajo = {}
+		nave.trabajo_terminado(self)
 		return
 	# Moverse al próximo punto
 	var p: Vector3 = paso["p"]
