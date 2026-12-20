@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="PerfilFisico" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://fisica/PerfilFisico.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nombre = "caja_chica"
+masa = 3.0
+friccion = 0.55
+rebote = 0.12
+amort_lineal = 0.2
+amort_angular = 1.0
+ccd = true
+tipo_dest = "caja"
+dureza = 2.0

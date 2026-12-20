@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="PerfilFisico" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://fisica/PerfilFisico.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nombre = "palet_vacio"
+masa = 22.0
+friccion = 0.5
+rebote = 0.15
+amort_lineal = 0.2
+amort_angular = 1.5
+ccd = false
+tipo_dest = "palet"
+dureza = 3.2
