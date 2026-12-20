@@ -61,6 +61,7 @@ func _ready() -> void:
 	_crear_luces()
 	_crear_figura()
 	_crear_oficina()
+	_crear_cajas_sueltas()
 	_crear_exterior()
 	_crear_empleados()
 	_crear_destruccion()
@@ -452,7 +453,8 @@ func _crear_oficina() -> void:
 	# Muebles de la oficina
 	_escritorio(Vector3(-10.2, 0.0, -12.3), 90.0)
 	_escritorio(Vector3(-10.2, 0.0, -14.7), 90.0)
-	_solido(self, Vector3(-4.2, 0.7, -15.7), Vector3(0.5, 1.4, 0.6), mat_metal)   # archivero
+	Fisica.crear_prop(self, Vector3(-4.2, 0.0, -15.7), 0.0, "archivero",
+		[{"pos": Vector3(0, 0.7, 0), "tam": Vector3(0.5, 1.4, 0.6), "mat": mat_metal}])   # archivero (70 kg)
 
 	# Baño
 	_solido(self, Vector3(-6.65, 0.2, -8.0), Vector3(0.55, 0.4, 0.4), mat_blanco)    # inodoro
@@ -581,21 +583,52 @@ func _escritorio(pos: Vector3, giro: float) -> void:
 	_solido(raiz, Vector3(0, 0.74, 0), Vector3(1.6, 0.05, 0.8), mat_mueble)        # tapa
 	_solido(raiz, Vector3(-0.72, 0.36, 0), Vector3(0.06, 0.72, 0.7), mat_mueble)   # lateral
 	_solido(raiz, Vector3(0.72, 0.36, 0), Vector3(0.06, 0.72, 0.7), mat_mueble)    # lateral
-	_visual(raiz, Vector3(0, 0.78, -0.2), Vector3(0.18, 0.03, 0.14), mat_negro)    # base del monitor
-	_visual(raiz, Vector3(0, 0.84, -0.2), Vector3(0.04, 0.1, 0.04), mat_negro)     # soporte
-	_visual(raiz, Vector3(0, 1.04, -0.2), Vector3(0.55, 0.34, 0.03), mat_pantalla) # pantalla
+	# Monitor: prop de 5 kg apoyado en la tapa (Hark, física)
+	Fisica.crear_prop(raiz, Vector3(0, 0.765, -0.2), 0.0, "monitor", [
+		{"pos": Vector3(0, 0.015, 0), "tam": Vector3(0.18, 0.03, 0.14), "mat": mat_negro},          # base
+		{"pos": Vector3(0, 0.075, 0), "tam": Vector3(0.04, 0.1, 0.04), "mat": mat_negro, "col": false},   # soporte
+		{"pos": Vector3(0, 0.275, 0), "tam": Vector3(0.55, 0.34, 0.03), "mat": mat_pantalla},       # pantalla
+	])
 	_silla(raiz, Vector3(0, 0, 0.85), 0.0)
 
 
 # Silla: mira hacia -Z (el respaldo queda del lado +Z).
+# Hark (física): es UN prop de 7 kg (fisica/perfiles/silla.tres). Quieta no
+# cuesta nada; si la tocás (vos, un empleado, el montacargas) se despierta,
+# se corre y gira un poco. Base de 5 rayos (visual) y una caja envolvente
+# abajo para que no te subas arriba de la base al caminar.
 func _silla(padre: Node3D, pos: Vector3, giro: float) -> void:
-	var s := Node3D.new()
-	s.position = pos
-	s.rotation_degrees.y = giro
-	padre.add_child(s)
-	_solido(s, Vector3(0, 0.45, 0), Vector3(0.45, 0.06, 0.45), mat_silla)      # asiento
-	_solido(s, Vector3(0, 0.75, 0.2), Vector3(0.45, 0.5, 0.06), mat_silla)     # respaldo
-	_solido(s, Vector3(0, 0.22, 0), Vector3(0.06, 0.44, 0.06), mat_silla)      # pata
+	Fisica.crear_prop(padre, pos, giro, "silla", [
+		{"pos": Vector3(0, 0.45, 0), "tam": Vector3(0.45, 0.06, 0.45), "mat": mat_silla},       # asiento
+		{"pos": Vector3(0, 0.75, 0.2), "tam": Vector3(0.45, 0.5, 0.06), "mat": mat_silla},      # respaldo
+		{"pos": Vector3(0, 0.24, 0), "tam": Vector3(0.06, 0.4, 0.06), "mat": mat_silla, "col": false},   # pata
+		{"pos": Vector3(0, 0.03, 0), "tam": Vector3(0.56, 0.04, 0.07), "mat": mat_silla, "col": false},  # base
+		{"pos": Vector3(0, 0.03, 0), "tam": Vector3(0.07, 0.04, 0.56), "mat": mat_silla, "col": false},
+		{"pos": Vector3(0, 0.21, 0), "tam": Vector3(0.5, 0.42, 0.5), "oculta": true},           # envolvente de abajo
+	])
+
+
+# Cajas de cartón sueltas (props: 3 a 12 kg). Se empujan con el cuerpo.
+func _crear_cajas_sueltas() -> void:
+	var lista := [
+		# oficina, al lado del archivero (una arriba de dos)
+		[Vector3(-5.0, 0.0, -15.85), Vector3(0.5, 0.35, 0.4), "caja_mediana", 5.0],
+		[Vector3(-5.55, 0.0, -15.85), Vector3(0.5, 0.35, 0.4), "caja_mediana", -8.0],
+		[Vector3(-5.27, 0.35, -15.85), Vector3(0.4, 0.3, 0.3), "caja_chica", 12.0],
+		# sala de reuniones, en el rincón
+		[Vector3(-10.2, 0.0, -21.9), Vector3(0.4, 0.3, 0.3), "caja_chica", 20.0],
+		[Vector3(-9.7, 0.0, -21.95), Vector3(0.5, 0.35, 0.4), "caja_mediana", 0.0],
+		# depósito, contra la pared de atrás
+		[Vector3(0.9, 0.0, -0.75), Vector3(0.5, 0.35, 0.4), "caja_mediana", 3.0],
+		[Vector3(0.35, 0.0, -0.75), Vector3(0.5, 0.35, 0.4), "caja_mediana", -4.0],
+		[Vector3(0.62, 0.35, -0.75), Vector3(0.4, 0.3, 0.3), "caja_chica", 9.0],
+	]
+	var i := 0
+	for c in lista:
+		var tam: Vector3 = c[1]
+		var mat := mat_carton_a if i % 2 == 0 else mat_carton_b
+		Fisica.crear_prop(self, c[0], c[3], c[2], [{"pos": Vector3(0, tam.y / 2.0, 0), "tam": tam, "mat": mat}])
+		i += 1
 
 
 # ---------- Exterior (explanada, fachada, cerco) ----------

@@ -37,6 +37,7 @@ const NIVELES := [0.0, 1.9, 3.8, 5.7]
 const LETRAS := ["A", "B", "C", "D"]
 const ALTO_RACK := 7.0
 const FONDO := 1.1
+const APOYO_VIGA := 0.1      # escalón de apoyo del larguero (m hacia adentro); tolerancia de profundidad
 const FILAS := [
 	{"x": -2.95, "dir": 1, "p": 1, "lado": "I"},
 	{"x": 2.75, "dir": -1, "p": 1, "lado": "D"},
@@ -546,6 +547,17 @@ func estibar(p: Node3D, dest: String) -> void:
 	(p as CollisionObject3D).collision_layer = 1
 
 
+# Un palet se cayó del rack (fisica/PaletTemporal.gd): ya no es de ninguna
+# ubicación (salió del grupo "palets"). Queda en el piso como objeto con física.
+func palet_caido(code: String, _rb: Node3D, cajas: int) -> void:
+	var donde := (" de " + code) if code != "" else ""
+	var txt := "¡Se cayó un palet%s!" % donde
+	if cajas > 0:
+		txt += " %d cajas al piso" % cajas
+	_toast(txt, Color(0.95, 0.4, 0.3))
+	_sumar(-3.0, "Palet caído")
+
+
 func trabajo_perdido(e: Node, t: Dictionary) -> void:
 	soltar_corredor(e)
 	for u in ubics:
@@ -703,6 +715,8 @@ func _z_bahia(b: int) -> float:
 func slot_de(p: Node3D) -> String:
 	if p == null or not is_instance_valid(p) or p.get_parent() != main:
 		return ""
+	if p.has_meta("en_prueba"):
+		return ""        # recién apoyado: la física todavía decide si queda (fisica/PaletTemporal.gd)
 	var g := p.global_position
 	if g.z > Z_INI + 0.3 or g.z < Z_INI - PASO * NB - 0.3:
 		return ""
@@ -844,13 +858,18 @@ func _racks() -> void:
 			for y in [0.6, 2.6, 4.6, 6.6]:
 				_caja(self, Vector3(xc, y, z), Vector3(FONDO - 0.1, 0.04, 0.04), m_poste)
 			_col(cuerpo, Vector3(xc, ALTO_RACK / 2.0, z), Vector3(FONDO, ALTO_RACK, 0.1))
-		# Largueros naranjas y piso de malla en B, C y D
+		# Largueros naranjas en B, C y D. Física (Hark): SIN piso de malla, el
+		# palet se apoya solo en los dos largueros (adelante y atrás). Bien
+		# puesto queda; muy adentro / muy afuera (más de ~11 cm) se cae.
+		# La colisión de cada larguero tiene el escalón de apoyo (APOYO_VIGA).
 		for nv in range(1, NIVELES.size()):
 			var y: float = NIVELES[nv]
-			for xx in [cara - dir * 0.03, atras + dir * 0.03]:
-				_caja(self, Vector3(xx, y - 0.07, zc), Vector3(0.06, 0.14, largo), m_viga)
-			_caja(self, Vector3(xc, y - 0.015, zc), Vector3(FONDO - 0.12, 0.03, largo), m_deck)
-			_col(cuerpo, Vector3(xc, y - 0.03, zc), Vector3(FONDO, 0.06, largo))
+			for k in 2:
+				var borde: float = cara if k == 0 else atras
+				var hacia: float = -dir if k == 0 else dir      # hacia adentro del rack
+				_caja(self, Vector3(borde + hacia * 0.03, y - 0.07, zc), Vector3(0.06, 0.14, largo), m_viga)
+				_caja(self, Vector3(borde + hacia * (0.06 + APOYO_VIGA / 2.0), y - 0.012, zc), Vector3(APOYO_VIGA, 0.024, largo), m_viga)   # escalón
+				_col(cuerpo, Vector3(borde + hacia * (0.06 + APOYO_VIGA) / 2.0, y - 0.07, zc), Vector3(0.06 + APOYO_VIGA, 0.14, largo))
 		# Defensas en las puntas
 		for zp in [Z_INI + 0.2, Z_INI - largo - 0.2]:
 			_caja(self, Vector3(xc, 0.4, zp), Vector3(FONDO, 0.8, 0.12), m_amarillo)
@@ -995,6 +1014,8 @@ func _crear_palet(sku: String, tipo: int, alto_carga: float) -> StaticBody3D:
 	carga.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.set_meta("malla_carga", carga)
 	p.set_meta("alto_carga", alto_carga)
+	# Física (fisica/PaletTemporal.gd): cartón = cajas sueltas; film / bidones = un bloque
+	p.set_meta("carga_tipo", ["suelta", "suelta", "bloque", "bidones"][tipo % 4])
 	var cs := CollisionShape3D.new()
 	cs.name = "Col"
 	cs.shape = BoxShape3D.new()

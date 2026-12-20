@@ -322,24 +322,17 @@ func _objetos() -> void:
 	# Generador blanco con base negra
 	_solido(Vector3(-12.0, 0.1, 6.5), Vector3(1.2, 0.2, 2.0), mat_negro)
 	_solido(Vector3(-12.0, 1.1, 6.5), Vector3(1.2, 1.6, 1.9), mat_blanco)
-	# Pilas de pallets de madera
+	# Pilas de pallets de madera (Hark, física): cada palet es un prop de 22 kg
+	# apilado; si golpeás la pila se despierta la columna y puede volcar.
 	for pz in [-3.0, -4.4]:
-		var pila := StaticBody3D.new()
-		pila.position = Vector3(-13.0, 0.0, pz)
-		add_child(pila)
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(1.2, 1.2, 1.0)
-		cs.shape = bs
-		cs.position.y = 0.6
-		pila.add_child(cs)
-		Destr.marcar(pila, "caja", 2.8, 150.0)
 		for i in 8:
 			var m := mat_madera if i % 2 == 0 else mat_madera_osc
-			_caja(pila, Vector3(0, 0.075 + 0.15 * i, 0), Vector3(1.2, 0.14, 1.0), m)
-	# Cajón de madera con frente de chapa
-	_solido(Vector3(-12.6, 0.4, -7.0), Vector3(1.2, 0.8, 0.8), mat_madera, "caja")
-	_caja(self, Vector3(-12.6, 0.4, -6.59), Vector3(1.0, 0.6, 0.02), mat_alambre)
+			Fisica.crear_prop(self, Vector3(-13.0, 0.15 * i, pz), 0.0, "palet_vacio",
+				[{"pos": Vector3(0, 0.075, 0), "tam": Vector3(1.2, 0.14, 1.0), "mat": m}])
+	# Cajón de madera con frente de chapa (prop de 120 kg, Hark)
+	Fisica.crear_prop(self, Vector3(-12.6, 0.0, -7.0), 0.0, "cajon", [
+		{"pos": Vector3(0, 0.4, 0), "tam": Vector3(1.2, 0.8, 0.8), "mat": mat_madera},
+		{"pos": Vector3(0, 0.4, 0.41), "tam": Vector3(1.0, 0.6, 0.02), "mat": mat_alambre, "col": false}], 120.0)
 	# Conos
 	_cono(Vector3(-9.6, 0.0, -7.0))
 	_cono(Vector3(-5.6, 0.0, -4.0))
@@ -351,9 +344,16 @@ func _objetos() -> void:
 		_cilindro(Vector3(-4.4, 0.7, bz), 0.095, 0.095, 0.2, mat_negro)
 
 
+# Cono (prop de 1,5 kg, Hark): antes no tenía colisión.
 func _cono(pos: Vector3) -> void:
-	_caja(self, pos + Vector3(0, 0.015, 0), Vector3(0.32, 0.03, 0.32), mat_negro)
-	_cilindro(pos + Vector3(0, 0.33, 0), 0.025, 0.13, 0.6, mat_naranja)
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.025
+	cm.bottom_radius = 0.13
+	cm.height = 0.6
+	Fisica.crear_prop(self, pos, 0.0, "cono", [
+		{"pos": Vector3(0, 0.015, 0), "tam": Vector3(0.32, 0.03, 0.32), "mat": mat_negro, "col": false},
+		{"pos": Vector3(0, 0.33, 0), "malla": cm, "mat": mat_naranja, "col": false},
+		{"pos": Vector3(0, 0.3, 0), "tam": Vector3(0.3, 0.6, 0.3), "oculta": true}])
 
 
 # ---------- Luces de la noche ----------

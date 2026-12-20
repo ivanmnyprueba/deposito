@@ -26,6 +26,7 @@ static var mult_friccion_global := 1.0
 
 static var _perfiles := {}
 static var _activador: Node = null
+static var _temporal: Node = null
 
 
 # ---------- Perfiles ----------
@@ -270,6 +271,121 @@ static func convertir_palet(rb: RigidBody3D, info: Dictionary) -> Array:
 	return cajas
 
 
+# ---------- Props del escenario (sillas, conos, tachos, cajas sueltas...) ----------
+# Un "prop" es un StaticBody3D normal (costo cero, no se simula) con meta "prop"
+# = nombre del perfil. Cuando algo lo toca (jugador, empleado, montacargas,
+# retráctil, una caja que le cae encima) se convierte en RigidBody3D con su
+# perfil (Fisica.despertar_prop) y desde ahí es un objeto de logística más:
+# se duerme solo y el ActivadorFisica lo congela si estás lejos.
+# Origen del cuerpo: en el piso, al centro de la base (así el centro de masa
+# del perfil se mide desde abajo).
+
+## Crea un prop. piezas = [{"pos","tam","mat"}, ...]; opcional por pieza:
+## "col": false (solo se ve), "malla": Mesh propia, "rot": Vector3 en grados,
+## "forma": Shape3D propia (cilindro, etc.), "oculta": true (solo colisión).
+## masa < 0 = la del perfil.
+static func crear_prop(padre: Node, pos: Vector3, giro_y: float, nombre_perfil: String,
+		piezas: Array, masa := -1.0) -> StaticBody3D:
+	var cuerpo := StaticBody3D.new()
+	cuerpo.position = pos
+	cuerpo.rotation_degrees.y = giro_y
+	padre.add_child(cuerpo)
+	for pz: Dictionary in piezas:
+		var pp: Vector3 = pz.get("pos", Vector3.ZERO)
+		var tam: Vector3 = pz.get("tam", Vector3(0.3, 0.3, 0.3))
+		if not pz.get("oculta", false):        # "oculta": solo colisión (envolvente)
+			var mi: MeshInstance3D
+			if pz.has("malla"):
+				mi = MeshInstance3D.new()
+				mi.mesh = pz["malla"]
+				mi.material_override = pz.get("mat")
+				mi.position = pp
+				cuerpo.add_child(mi)
+			else:
+				mi = malla_caja(cuerpo, tam, pz.get("mat"), pp)
+			if pz.has("rot"):
+				mi.rotation_degrees = pz["rot"]
+		if pz.get("col", true):
+			var cs := CollisionShape3D.new()
+			if pz.has("forma"):
+				cs.shape = pz["forma"]
+			else:
+				var bs := BoxShape3D.new()
+				bs.size = tam
+				cs.shape = bs
+			cs.position = pp
+			if pz.has("rot"):
+				cs.rotation_degrees = pz["rot"]
+			cuerpo.add_child(cs)
+	marcar_prop(cuerpo, nombre_perfil, masa)
+	return cuerpo
+
+
+## Marca un StaticBody3D que ya existe como prop (se despierta al tocarlo).
+static func marcar_prop(cuerpo: StaticBody3D, nombre_perfil: String, masa := -1.0) -> void:
+	var p := perfil(nombre_perfil)
+	cuerpo.set_meta("prop", nombre_perfil)
+	if masa > 0.0:
+		cuerpo.set_meta("prop_masa", masa)
+	var m := masa if masa > 0.0 else p.masa_final(mult_masa_global)
+	if p.tipo_dest != "":
+		cuerpo.set_meta("dest", {"tipo": p.tipo_dest, "dureza": p.dureza, "masa": m})
+		cuerpo.add_to_group("destruibles")
+	cuerpo.add_to_group("props")
+	cuerpo.add_to_group("no_unir")      # el Optimizador no junta sus mallas
+	asegurar_activador(cuerpo)          # el que lee los choques del jugador
+
+
+## El prop pasa a tener física: RigidBody3D con su perfil, mismas piezas.
+## Devuelve el cuerpo nuevo (o null si ya no existe).
+static func despertar_prop(cuerpo: Node) -> RigidBody3D:
+	if not is_instance_valid(cuerpo) or not cuerpo.is_inside_tree() or not cuerpo.has_meta("prop"):
+		return null
+	if cuerpo.has_meta("prop_rb"):
+		var ya = cuerpo.get_meta("prop_rb")
+		return ya if is_instance_valid(ya) else null
+	var p := perfil(str(cuerpo.get_meta("prop")))
+	var padre := cuerpo.get_parent()
+	var tf := (cuerpo as Node3D).global_transform
+	tf.basis = tf.basis.orthonormalized()
+	var rb := RigidBody3D.new()
+	rb.collision_layer = (cuerpo as CollisionObject3D).collision_layer
+	rb.collision_mask = (cuerpo as CollisionObject3D).collision_mask
+	padre.add_child(rb)
+	rb.global_transform = tf
+	for c in cuerpo.get_children():
+		var t: Transform3D = c.transform if c is Node3D else Transform3D.IDENTITY
+		cuerpo.remove_child(c)
+		rb.add_child(c)
+		if c is Node3D:
+			(c as Node3D).transform = t
+	aplicar(rb, p)
+	if cuerpo.has_meta("prop_masa"):
+		rb.mass = float(cuerpo.get_meta("prop_masa"))
+	if p.mult_inercia != 1.0:
+		rb.inertia = inercia_caja(rb.mass, aabb_mundo(rb).size) * p.mult_inercia
+	for k in cuerpo.get_meta_list():
+		if k != "prop_rb":
+			rb.set_meta(k, cuerpo.get_meta(k))
+	if rb.has_meta("dest"):
+		var d: Dictionary = (rb.get_meta("dest") as Dictionary).duplicate()
+		d["masa"] = rb.mass
+		rb.set_meta("dest", d)
+		rb.add_to_group("destruibles")
+	rb.set_meta("tam", aabb_mundo(rb).size)
+	rb.add_to_group(GRUPO)
+	rb.add_to_group("no_unir")
+	rb.add_to_group("props")
+	cuerpo.set_meta("prop_rb", rb)
+	cuerpo.remove_from_group("destruibles")
+	cuerpo.remove_from_group("props")
+	(cuerpo as CollisionObject3D).collision_layer = 0
+	cuerpo.queue_free()
+	asegurar_activador(rb)
+	rb.sleeping = false
+	return rb
+
+
 # ---------- Despertar / congelar ----------
 
 ## Despierta un cuerpo (y lo descongela si lo congeló el Activador o Destruccion).
@@ -288,13 +404,17 @@ static func despertar_columna(rb: RigidBody3D, prof := 0) -> void:
 	despertar(rb)
 	if prof > 10:
 		return
-	for b in encima_de(rb):
+	for x in encima_de(rb, true):
+		var b: RigidBody3D = despertar_prop(x) if x is StaticBody3D else x   # prop quieto arriba: pasa a tener física
+		if b == null:
+			continue
 		if b.freeze or b.sleeping:
 			despertar_columna(b, prof + 1)
 
 
 ## Cuerpos de logística apoyados arriba de rb (o tocándolo por arriba).
-static func encima_de(rb: RigidBody3D) -> Array:
+## con_props: también devuelve los props estáticos apoyados arriba (StaticBody3D).
+static func encima_de(rb: RigidBody3D, con_props := false) -> Array:
 	var res := []
 	if not rb.is_inside_tree():
 		return res
@@ -308,7 +428,8 @@ static func encima_de(rb: RigidBody3D) -> Array:
 	q.collision_mask = 0xFFFFFFFF
 	for h in rb.get_world_3d().direct_space_state.intersect_shape(q, 24):
 		var b = h["collider"]
-		if b is RigidBody3D and b.is_in_group(GRUPO) and not res.has(b):
+		var ok: bool = (b is RigidBody3D and b.is_in_group(GRUPO)) or (con_props and b is StaticBody3D and b.has_meta("prop"))
+		if ok and not res.has(b):
 			if (b as Node3D).global_position.y > rb.global_position.y:
 				res.append(b)
 	return res
@@ -394,6 +515,9 @@ static func asegurar_activador(n: Node) -> void:
 	if is_instance_valid(_activador):
 		return
 	if not n.is_inside_tree():
+		# Todavía no está en el árbol (se arma en _ready): cuando entre
+		if not n.tree_entered.is_connected(asegurar_activador.bind(n)):
+			n.tree_entered.connect(asegurar_activador.bind(n), CONNECT_ONE_SHOT)
 		return
 	var raiz := n.get_tree().root
 	_activador = raiz.get_node_or_null("ActivadorFisica")
@@ -401,3 +525,65 @@ static func asegurar_activador(n: Node) -> void:
 		_activador = load("res://fisica/ActivadorFisica.gd").new()
 		_activador.name = "ActivadorFisica"
 		raiz.add_child.call_deferred(_activador)
+
+
+# ---------- Palets lógicos (nave / canal): física temporal ----------
+
+## El nodo que simula los palets estáticos cuando hace falta (fisica/PaletTemporal.gd).
+static func palet_temporal(n: Node) -> Node:
+	if is_instance_valid(_temporal):
+		return _temporal
+	if n == null or not n.is_inside_tree():
+		return null
+	var raiz := n.get_tree().root
+	_temporal = raiz.get_node_or_null("PaletTemporal")
+	if _temporal == null:
+		_temporal = load("res://fisica/PaletTemporal.gd").new()
+		_temporal.name = "PaletTemporal"
+		raiz.add_child(_temporal)
+	return _temporal
+
+
+## Un equipo (retráctil, montacargas) apoyó un palet estático. Si quedó en
+## altura (rack, arriba de otro palet), cuando el equipo saca las uñas el palet
+## se prueba con física: si está bien apoyado queda; si no, se cae.
+static func palet_apoyado(p: Node3D, quien: Node3D) -> void:
+	if p == null or not (p is StaticBody3D) or p.global_position.y < 0.3:
+		return
+	var t := palet_temporal(p)
+	if t:
+		t.soltado(p, quien)
+
+
+## Golpe a un palet estático de la nave / del canal (lo empuja un equipo).
+static func golpear_palet(p: Node3D, impulso: Vector3, punto: Vector3) -> void:
+	var t := palet_temporal(p)
+	if t:
+		t.golpear(p, impulso, punto)
+
+
+## Altura donde se apoyaría un palet si lo bajás (el punto más alto que toca
+## su base, en toda la huella 1,2 x 1,0): piso, largueros de rack, otro palet,
+## camión. -INF si no hay nada en 'bajada' m. excluir: RIDs a ignorar.
+## (Con rayos sueltos se escapaba el larguero cuando el palet está corrido.)
+static func apoyo_palet(p: Node3D, excluir: Array, bajada := 0.5) -> float:
+	if not p.is_inside_tree():
+		return -INF
+	var q := PhysicsShapeQueryParameters3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(PALET_LARGO - 0.04, 0.02, PALET_ANCHO - 0.04)
+	q.shape = bs
+	var b := p.global_transform.basis.orthonormalized()
+	var arriba := 0.1
+	q.transform = Transform3D(b, p.global_position + Vector3(0, arriba, 0))
+	q.motion = Vector3(0, -bajada - arriba, 0)
+	q.exclude = excluir
+	q.collision_mask = CAPA_MUNDO
+	var esp := p.get_world_3d().direct_space_state
+	var r := esp.cast_motion(q)
+	if r.is_empty() or r[0] >= 1.0:
+		return -INF
+	if r[0] <= 0.0:
+		return p.global_position.y      # ya está tocando (se pasó un poquito): ahí
+	# la cara de abajo de la caja de prueba toca algo en esta altura
+	return p.global_position.y + arriba - 0.01 - (bajada + arriba) * float(r[0])

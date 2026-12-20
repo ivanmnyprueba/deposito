@@ -147,13 +147,12 @@ func _soltar() -> void:
 	p.reparent(mc.get_parent())
 	if not (p is RigidBody3D):
 		mc.remove_collision_exception_with(p)
-	# Lo bajamos hasta que se apoye en el piso o arriba de otro palet
-	var desde := p.global_position + Vector3(0.0, 0.1, 0.0)
-	var q := PhysicsRayQueryParameters3D.create(desde, desde + Vector3(0.0, -8.0, 0.0))
-	q.exclude = [p.get_rid(), mc.get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	if hit:
-		p.global_position.y = hit.position.y
+	# Lo bajamos hasta que se apoye en el piso o arriba de otro palet.
+	# Hark (física): se prueba toda la huella del palet, porque en los racks de
+	# la nave el palet se apoya en los largueros (el medio está hueco).
+	var y_apoyo := Fisica.apoyo_palet(p as Node3D, [p.get_rid(), mc.get_rid()], 8.0)
+	if y_apoyo > -INF:
+		p.global_position.y = y_apoyo
 	if p is RigidBody3D:
 		p.remove_meta("agarrado")
 		(p as RigidBody3D).freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
@@ -166,6 +165,8 @@ func _soltar() -> void:
 	var col: CollisionShape3D = mc.get_child(0)
 	(col.shape as BoxShape3D).size = Vector3(1.1, 1.0, 3.3)
 	col.position = Vector3(0.0, 0.5, -0.05)
+	if p is StaticBody3D and not p.has_meta("fisica"):
+		Fisica.palet_apoyado(p as Node3D, mc)   # Hark: en altura se prueba con física
 
 
 # ---------- Quitar lo viejo que molesta ----------
@@ -545,14 +546,19 @@ func _utileria() -> void:
 	_cono(Vector3(8.1, 0.0, -12.0))
 	_cono(Vector3(9.9, 0.0, -14.9))
 	_cono(Vector3(14.2, 0.0, -14.9))
-	# Tacho naranja con bolsa negra
-	_solido(Vector3(8.1, 0.45, -1.3), Vector3(0.5, 0.9, 0.5), mat_naranja, "caja", 15.0)
-	_solido(Vector3(8.1, 0.93, -1.3), Vector3(0.53, 0.1, 0.53), mat_negro, "caja", 3.0)
-	# Cajón de herramientas rojo y road-case negro con esquineros
-	_solido(Vector3(14.0, 0.45, -1.2), Vector3(1.0, 0.9, 0.55), mat_rojo, "caja", 80.0)
-	_solido(Vector3(9.95, 0.35, -1.2), Vector3(1.0, 0.7, 0.6), mat_negro, "caja", 40.0)
-	for sx in [-0.5, 0.5]:
-		_caja(self, Vector3(9.95 + sx, 0.35, -1.2), Vector3(0.05, 0.72, 0.62), mat_metal)
+	# Hark (física): tacho, cajón y road-case son props (fisica/perfiles): quietos
+	# no cuestan nada; si los tocás se despiertan y se mueven según su masa.
+	# Tacho naranja con bolsa negra (12 kg)
+	Fisica.crear_prop(self, Vector3(8.1, 0.0, -1.3), 0.0, "tacho", [
+		{"pos": Vector3(0, 0.45, 0), "tam": Vector3(0.5, 0.9, 0.5), "mat": mat_naranja},
+		{"pos": Vector3(0, 0.93, 0), "tam": Vector3(0.53, 0.1, 0.53), "mat": mat_negro}])
+	# Cajón de herramientas rojo (80 kg) y road-case negro con esquineros (40 kg)
+	Fisica.crear_prop(self, Vector3(14.0, 0.0, -1.2), 0.0, "cajon",
+		[{"pos": Vector3(0, 0.45, 0), "tam": Vector3(1.0, 0.9, 0.55), "mat": mat_rojo}])
+	Fisica.crear_prop(self, Vector3(9.95, 0.0, -1.2), 0.0, "caja_pesada", [
+		{"pos": Vector3(0, 0.35, 0), "tam": Vector3(1.0, 0.7, 0.6), "mat": mat_negro},
+		{"pos": Vector3(-0.5, 0.35, 0), "tam": Vector3(0.05, 0.72, 0.62), "mat": mat_metal, "col": false},
+		{"pos": Vector3(0.5, 0.35, 0), "tam": Vector3(0.05, 0.72, 0.62), "mat": mat_metal, "col": false}])
 
 	# Zona de lubricantes: tambores de colores sobre una batea amarilla
 	_batea(Vector3(4.5, 0.0, -28.7), "BC-8")
@@ -562,44 +568,37 @@ func _utileria() -> void:
 	_armario(Vector3(12.7, 1.0, -29.7), _mat(Color(0.45, 0.70, 0.85), 0.5), "COR-01")
 
 
+# Zorra manual (prop de 70 kg, Hark): antes no tenía colisión.
 func _zorra(pos: Vector3, giro: float) -> void:
-	var r := Node3D.new()
-	r.position = pos
-	r.rotation_degrees.y = giro
-	add_child(r)
-	for sx in [-0.28, 0.28]:
-		_caja(r, Vector3(sx, 0.05, -0.1), Vector3(0.16, 0.08, 1.1), mat_naranja)
-	_caja(r, Vector3(0, 0.14, 0.48), Vector3(0.75, 0.16, 0.18), mat_negro)
-	var timon := _caja(r, Vector3(0, 0.55, 0.62), Vector3(0.04, 0.9, 0.04), mat_negro)
-	timon.rotation_degrees.x = 25.0
+	Fisica.crear_prop(self, pos, giro, "zorra", [
+		{"pos": Vector3(-0.28, 0.05, -0.1), "tam": Vector3(0.16, 0.08, 1.1), "mat": mat_naranja},
+		{"pos": Vector3(0.28, 0.05, -0.1), "tam": Vector3(0.16, 0.08, 1.1), "mat": mat_naranja},
+		{"pos": Vector3(0, 0.14, 0.48), "tam": Vector3(0.75, 0.16, 0.18), "mat": mat_negro},
+		{"pos": Vector3(0, 0.55, 0.62), "tam": Vector3(0.04, 0.9, 0.04), "mat": mat_negro, "rot": Vector3(25, 0, 0), "col": false}])
 
 
+# Cono (prop de 1,5 kg, Hark): antes no tenía colisión.
 func _cono(pos: Vector3) -> void:
-	_caja(self, pos + Vector3(0, 0.015, 0), Vector3(0.32, 0.03, 0.32), mat_negro)
-	_cilindro(pos + Vector3(0, 0.33, 0), 0.025, 0.13, 0.6, mat_naranja)
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.025
+	cm.bottom_radius = 0.13
+	cm.height = 0.6
+	Fisica.crear_prop(self, pos, 0.0, "cono", [
+		{"pos": Vector3(0, 0.015, 0), "tam": Vector3(0.32, 0.03, 0.32), "mat": mat_negro, "col": false},
+		{"pos": Vector3(0, 0.33, 0), "malla": cm, "mat": mat_naranja, "col": false},
+		{"pos": Vector3(0, 0.3, 0), "tam": Vector3(0.3, 0.6, 0.3), "oculta": true}])
 
 
+# Tambor de 200 L (prop de 180 kg, Hark)
 func _tambor(pos: Vector3, mat: Material) -> void:
-	var cuerpo := StaticBody3D.new()
-	cuerpo.position = pos
-	add_child(cuerpo)
-	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = 0.28
 	cm.bottom_radius = 0.28
 	cm.height = 0.88
-	mi.mesh = cm
-	mi.material_override = mat
-	mi.position.y = 0.44
-	cuerpo.add_child(mi)
-	var cs := CollisionShape3D.new()
 	var sh := CylinderShape3D.new()
 	sh.radius = 0.28
 	sh.height = 0.88
-	cs.shape = sh
-	cs.position.y = 0.44
-	cuerpo.add_child(cs)
-	Destr.marcar(cuerpo, "caja", 2.5, 60.0)
+	Fisica.crear_prop(self, pos, 0.0, "tambor", [{"pos": Vector3(0, 0.44, 0), "malla": cm, "mat": mat, "forma": sh}])
 
 
 func _batea(pos: Vector3, codigo: String) -> void:
@@ -617,7 +616,9 @@ func _batea(pos: Vector3, codigo: String) -> void:
 
 
 func _armario(pos: Vector3, mat: Material, etiqueta: String) -> void:
-	_solido(pos, Vector3(1.0, 2.0, 0.5), mat, "caja", 120.0)
+	# prop de 120 kg (Hark): a mano no se mueve, el montacargas sí
+	Fisica.crear_prop(self, pos - Vector3(0, 1.0, 0), 0.0, "armario",
+		[{"pos": Vector3(0, 1.0, 0), "tam": Vector3(1.0, 2.0, 0.5), "mat": mat}])
 	_cartel(etiqueta, pos + Vector3(0, 0.6, 0.27), Color(0.95, 0.95, 0.95), 32)
 
 

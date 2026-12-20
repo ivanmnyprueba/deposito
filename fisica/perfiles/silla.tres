@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="PerfilFisico" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://fisica/PerfilFisico.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+nombre = "silla"
+masa = 7.0
+centro_masa_auto = false
+centro_masa = Vector3(0, 0.3, 0.04)
+mult_inercia = 1.0
+friccion = 0.45
+rebote = 0.05
+amort_lineal = 1.2
+amort_angular = 1.6
+ccd = false
+tipo_dest = "mueble"
+dureza = 2.6
