@@ -46,3 +46,5 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - 2026-12-19 22:58 Hark: rama hark/retractil-modos (Retractil.gd): modo traslado/carga con Tab (giro 180° sobre el eje), A/D parado gira en el lugar. Sin merge, espera OK de Iván.
 
 - 2026-12-19 23:12 Hark: rama hark/retractil-vista: Tab ya no gira el equipo, solo da vuelta al operario (en cualquier momento). Sin merge.
+
+- 2026-12-19 23:35 Hark: retractil-vista + imán de entrada (palet/hueco libre), láser en uñas, cámara que no entra en racks (1ª y 3ª persona). Merge a main con OK de Iván.

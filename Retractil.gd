@@ -11,6 +11,8 @@ extends CharacterBody3D
 #                   momento (el equipo no gira)
 #
 # Controles (siempre relativos a donde mirás):
+#   Láser en las uñas: rojo sin objetivo, amarillo alineado a otra altura, verde listo.
+#   Imán: mirando las uñas, si te acercás más o menos derecho, se endereza y centra solo.
 #   W / S           acelerar / frenar (parado, S va marcha atrás)
 #   A / D           volante; parado y sin W/S gira sobre su propio eje
 #   Mantener S      después de 1 s la cámara mira para atrás
@@ -84,6 +86,12 @@ var conductor: Node3D
 var aviso: Label
 var col_mastil: CollisionShape3D
 var col_carga: CollisionShape3D
+var laser: MeshInstance3D
+var mat_laser: StandardMaterial3D
+var iman := {}                # objetivo del imán: {"tipo","p" o "code", "ok_altura"}
+const IMAN_DIST := 3.0
+const IMAN_ANG := deg_to_rad(25.0)
+const IMAN_LAT := 0.55
 
 # Palet
 var palet: StaticBody3D = null       # el que llevás arriba de las uñas
@@ -127,6 +135,7 @@ func _process(delta: float) -> void:
 		aviso.text = ("CARGA (mirás las uñas)" if modo_carga else "TRASLADO (uñas atrás)") + "  ·  %d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nWASD · Tab darte vuelta · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
 			roundi(absf(vel) * 3.6), altura, rad_to_deg(incl), roundi(reach * (MAST_ATRAS - MAST_ADELANTE) * 100.0), rad_to_deg(direccion), estado]
 		_mover_camara(delta)
+		_actualizar_laser()
 	elif _cerca():
 		aviso.visible = true
 		aviso.text = "[E] subir al retráctil"
@@ -205,6 +214,8 @@ func _physics_process(delta: float) -> void:
 		vel = 0.0
 	elif dentro:
 		_centrar(delta)
+	elif conduciendo:
+		_iman(delta)
 
 	acel_actual = lerpf(acel_actual, (vel - vel_antes) / maxf(delta, 0.0001), 0.15)
 	_animar(delta)
@@ -529,11 +540,20 @@ func _mover_camara(delta: float) -> void:
 	cam_pitch = lerpf(cam_pitch, meta_pitch, 3.0 * delta)
 	var cab := clampf(-acel_actual * 0.01, -0.05, 0.05)
 	camara.rotation = Vector3(cam_pitch + cab, cam_yaw, balanceo * 0.3)
+	_camara_sin_atravesar()
 	camara.fov = lerpf(camara.fov, 74.0 + absf(vel) * 1.5, 3.0 * delta)
 	if tercera:
 		pivote3.rotation = Vector3(-0.38 + cam_pitch * 0.5, cam_yaw, 0.0)
 		brazo3.clear_excluded_objects()
 		brazo3.add_excluded_object(get_rid())
+		if palet:
+			brazo3.add_excluded_object(palet.get_rid())
+		# tampoco en tercera persona: acorto el brazo si la cámara caería en un rack
+		var dir3 := brazo3.global_transform.basis.z
+		var largo := 4.6
+		while largo > 1.0 and not _fuera_de_racks(brazo3.global_position + dir3 * largo):
+			largo -= 0.2
+		brazo3.spring_length = lerpf(brazo3.spring_length, largo, 0.3)
 
 
 # ----------------------------------------------------------------------
@@ -581,6 +601,192 @@ func _girar_en_eje(delta: float) -> void:
 			direccion = 0.0
 
 
+# ----------------------------------------------------------------------
+#  Imán de entrada al rack + láser de las uñas
+#  Mirando las uñas, si te acercás más o menos derecho a un palet (uñas
+#  vacías) o a un hueco libre del rack (con palet), el equipo se endereza
+#  y se centra solo mientras avanzás. Parado no hace nada.
+# ----------------------------------------------------------------------
+
+func _buscar_objetivo() -> Dictionary:
+	if not modo_carga or dentro:
+		return {}
+	var adelante := -global_transform.basis.z
+	adelante.y = 0.0
+	adelante = adelante.normalized()
+	var punta := carro.to_global(Vector3(0.0, 0.0, -LARGO_UNA))
+	if palet == null:
+		var mejor := {}
+		var mejor_d := IMAN_DIST
+		for p in get_tree().get_nodes_in_group("palets"):
+			if not (p is StaticBody3D) or not is_instance_valid(p):
+				continue
+			var pn := p as Node3D
+			var d := pn.global_position - punta
+			d.y = 0.0
+			var largo := d.dot(adelante)
+			if largo < -0.6 or largo > IMAN_DIST:
+				continue
+			# eje de entrada del palet (su z), del lado que te queda
+			var ej := pn.global_transform.basis.z
+			ej.y = 0.0
+			ej = ej.normalized()
+			if ej.dot(adelante) < 0.0:
+				ej = -ej
+			var ang := absf(adelante.signed_angle_to(ej, Vector3.UP))
+			if ang > IMAN_ANG:
+				continue
+			var lat := (pn.global_position - global_position)
+			lat.y = 0.0
+			var lat_v := lat - ej * lat.dot(ej)
+			if lat_v.length() > IMAN_LAT:
+				continue
+			if largo < mejor_d:
+				mejor_d = largo
+				var y_rel := punta.y - pn.global_position.y + 0.025
+				mejor = {"tipo": "palet", "nodo": pn, "eje": ej, "centro": pn.global_position,
+					"ok": y_rel >= 0.015 and y_rel <= 0.09}
+		return mejor
+	# Con palet: busco un hueco libre del rack enfrente
+	var nave := get_parent().get_node_or_null("Nave")
+	if nave == null:
+		return {}
+	var cp := palet.global_position
+	var mejor2 := {}
+	var mejor_d2 := IMAN_DIST + 1.2
+	for code in nave.slots:
+		var sl: Dictionary = nave.slots[code]
+		var pos: Vector3 = sl["pos"]
+		if absf(pos.y - cp.y) > 2.0 and absf(pos.y - altura) > 2.0:
+			continue
+		var d2 := pos - cp
+		d2.y = 0.0
+		var largo2 := d2.dot(adelante)
+		if largo2 < -0.3 or largo2 > mejor_d2:
+			continue
+		var ej2 := Vector3(signf(adelante.x), 0.0, 0.0) if absf(adelante.x) > 0.01 else Vector3.RIGHT
+		if absf(adelante.signed_angle_to(ej2, Vector3.UP)) > IMAN_ANG:
+			continue
+		if absf(d2.z) > IMAN_LAT:
+			continue
+		if nave.ocupante(code) != null:
+			continue
+		var base := cp.y - 0.0
+		# preferí el nivel más cercano en altura
+		var dy := absf(base - pos.y)
+		if not mejor2.is_empty() and absf(largo2 - mejor_d2) < 0.3 and dy >= float(mejor2["dy"]):
+			continue
+		mejor_d2 = largo2
+		mejor2 = {"tipo": "hueco", "code": code, "eje": ej2, "centro": pos, "dy": dy,
+			"ok": base - pos.y >= 0.02 and base - pos.y <= 0.3}
+	return mejor2
+
+
+func _iman(delta: float) -> void:
+	iman = _buscar_objetivo()
+	if iman.is_empty() or vel <= 0.02:
+		return
+	var fuerza := clampf(vel / 0.8, 0.0, 1.0)
+	var adelante := -global_transform.basis.z
+	adelante.y = 0.0
+	var ang := adelante.normalized().signed_angle_to(iman["eje"], Vector3.UP)
+	rotate_y(clampf(ang, -0.7 * fuerza * delta, 0.7 * fuerza * delta))
+	# centro lateral: el centro de las uñas contra el centro del objetivo
+	var ej: Vector3 = iman["eje"]
+	var ref := palet.global_position if palet else carro.to_global(Vector3(0, 0, -LARGO_UNA * 0.5))
+	var off: Vector3 = iman["centro"] - ref
+	off.y = 0.0
+	var lat := off - ej * off.dot(ej)
+	global_position += lat.limit_length(0.45 * fuerza * delta)
+	volante_in = move_toward(volante_in, 0.0, 2.0 * delta)
+
+
+func _actualizar_laser() -> void:
+	if laser == null:
+		return
+	laser.visible = conduciendo and modo_carga
+	if not laser.visible:
+		return
+	if not conduciendo or dentro:
+		iman = {}
+	elif vel <= 0.02:
+		iman = _buscar_objetivo()
+	var c := Color(1.0, 0.15, 0.1)
+	if dentro:
+		c = Color(0.2, 1.0, 0.3)
+	elif not iman.is_empty():
+		c = Color(0.2, 1.0, 0.3) if iman["ok"] else Color(1.0, 0.8, 0.1)
+	mat_laser.albedo_color = c
+	mat_laser.emission = c
+
+
+# La cámara nunca se mete en un rack: si atrás tuyo hay algo pegado,
+# se corre hacia adentro de la cabina y sigue mirando lo mismo.
+const CAM_BASE := Vector3(-0.1, 1.75, 1.7)
+func _camara_sin_atravesar() -> void:
+	var espacio := get_world_3d().direct_space_state
+	var mira := -camara.global_transform.basis.z
+	mira.y = 0.0
+	mira = mira.normalized()
+	var centro := to_global(Vector3(-0.1, 1.75, 0.9))
+	var deseo := to_global(CAM_BASE)
+	var excl := [get_rid()]
+	if palet:
+		excl.append(palet.get_rid())
+	if dentro:
+		excl.append(dentro.get_rid())
+	# hasta dónde puedo ir desde el centro de la cabina, más un margen hacia donde miro
+	var punto := deseo
+	var q := PhysicsRayQueryParameters3D.create(centro, deseo)
+	q.exclude = excl
+	var h := espacio.intersect_ray(q)
+	if h:
+		punto = (h.position as Vector3) - (deseo - centro).normalized() * 0.2
+	var q2 := PhysicsRayQueryParameters3D.create(punto, punto + mira * 0.35)
+	q2.exclude = excl
+	var h2 := espacio.intersect_ray(q2)
+	if h2:
+		punto -= mira * (0.35 - punto.distance_to(h2.position))
+	# Caras de los racks (los huecos están abiertos y el rayo no los ve)
+	if _fuera_de_racks(punto) == false:
+		var desde := punto
+		for i in range(1, 11):
+			var cand := desde.lerp(centro, i / 10.0)
+			punto = cand
+			if _fuera_de_racks(cand):
+				break
+	# no más adentro que el centro de la cabina
+	var local := to_local(punto)
+	local.z = clampf(local.z, 0.3, CAM_BASE.z)
+	local.x = clampf(local.x, -0.6, 0.6)
+	camara.position = camara.position.lerp(local, 0.5)
+
+
+var _caras: Array = []   # [cara_x, dir, zmin, zmax] por fila de racks
+func _fuera_de_racks(pt: Vector3) -> bool:
+	if _caras.is_empty():
+		var nave := get_parent().get_node_or_null("Nave")
+		if nave == null:
+			return true
+		var por := {}
+		for code in nave.slots:
+			var sl: Dictionary = nave.slots[code]
+			var k := "%s_%d" % [str(sl["cara"]), nave.dir_de(code)]
+			var z: float = (sl["pos"] as Vector3).z
+			if not por.has(k):
+				por[k] = [float(sl["cara"]), float(nave.dir_de(code)), z, z]
+			por[k][2] = minf(por[k][2], z)
+			por[k][3] = maxf(por[k][3], z)
+		_caras = por.values()
+	for c in _caras:
+		if pt.z < c[2] - 0.8 or pt.z > c[3] + 0.8:
+			continue
+		var afuera: float = (pt.x - c[0]) * c[1]    # >0 = del lado del pasillo
+		if afuera < 0.22 and afuera > -1.6:
+			return false
+	return true
+
+
 func _animar(delta: float) -> void:
 	rueda_tr.rotation.y = direccion
 	(rueda_tr.get_child(0) as Node3D).rotation.x -= vel * delta / 0.17
@@ -625,6 +831,8 @@ func _bajar() -> void:
 	conduciendo = false
 	vel = 0.0
 	pivot = 0.0
+	if laser:
+		laser.visible = false
 	_aplicar_camara()
 	if audio:
 		audio.stop()
@@ -754,11 +962,26 @@ func _armar() -> void:
 		_caja(carro, Vector3(sx, 0.3, 0.01), Vector3(0.11, 0.6, 0.05), m_acero)
 		_caja(carro, Vector3(sx, 0.025, -LARGO_UNA / 2.0 - 0.02), Vector3(0.11, 0.05, LARGO_UNA), m_acero)
 	_caja(carro, Vector3(0, 0.75, 0.0), Vector3(0.95, 0.5, 0.02), _mat(Color(0.3, 0.3, 0.3), 0.8))   # rejilla de carga
+	# Láser: rojo sin objetivo, amarillo alineado pero a otra altura, verde listo para entrar
+	mat_laser = StandardMaterial3D.new()
+	mat_laser.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_laser.emission_enabled = true
+	mat_laser.albedo_color = Color(1, 0.15, 0.1)
+	laser = MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.012, 0.012, 2.5)
+	laser.mesh = lm
+	laser.material_override = mat_laser
+	laser.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	laser.position = Vector3(0, 0.03, -LARGO_UNA - 1.25)
+	laser.visible = false
+	carro.add_child(laser)
 
 	# Cámara del operario
 	camara = Camera3D.new()
 	camara.position = Vector3(-0.1, 1.75, 1.7)
 	camara.fov = 74.0
+	camara.near = 0.03
 	add_child(camara)
 	pivote3 = Node3D.new()
 	pivote3.position = Vector3(0, 1.8, 1.4)
