@@ -62,6 +62,7 @@ func _ready() -> void:
 	_crear_figura()
 	_crear_oficina()
 	_crear_exterior()
+	_crear_empleados()
 	_crear_destruccion()
 	_crear_jugador()
 	_crear_hud()
@@ -249,6 +250,13 @@ func _muro(pos: Vector3, tam: Vector3, mat: Material) -> void:
 
 func quitar_puerta(p: Node3D) -> void:
 	puertas.erase(p)
+
+
+func _crear_empleados() -> void:
+	var e := Node3D.new()
+	e.name = "Empleados"
+	e.set_script(load("res://Empleados.gd"))
+	add_child(e)
 
 
 func _crear_destruccion() -> void:

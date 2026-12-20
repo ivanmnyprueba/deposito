@@ -43,6 +43,100 @@
 		{"quien": "Sistema", "si_no": "primer_camion", "texto": "Llegó un camión al portón 1. Abrí el portón con la botonera (Q) y bajá los palets a RECEPCIÓN.", "marcar": "primer_camion"}
 	],
 
+	"cafetero": [
+		{"quien": "Nacho", "si_no": "hablo_nacho", "texto": "¿Café? Es el cuarto de hoy. O el décimo. Ya perdí la cuenta.", "marcar": "hablo_nacho",
+		 "opciones": [
+			{"texto": "¿Qué hacés todo el día acá?", "ir": "cafetero_que"},
+			{"texto": "¿Quedó café?", "ir": "cafetero_cafe"},
+			{"texto": "Nada, sigo.", "ir": "cafetero_chau"}
+		 ]},
+		{"quien": "Nacho", "si": "hablo_nacho", "texto": "Si el sistema dice cuarenta y nueve, son cuarenta y nueve. Yo no discuto con el sistema.",
+		 "opciones": [
+			{"texto": "¿Quedó café?", "ir": "cafetero_cafe"},
+			{"texto": "Nada, sigo.", "ir": "cafetero_chau"}
+		 ]}
+	],
+	"cafetero_que": [
+		{"quien": "Nacho", "texto": "Conciliaciones. Planillas que no cierran, cajas que no están, cajas que no existen."},
+		{"quien": "Nacho", "texto": "El café es lo único en este depósito que siempre da lo que dice."}
+	],
+	"cafetero_cafe": [
+		{"quien": "Nacho", "texto": "Quedó. Está recalentado desde las seis, pero quedó."},
+		{"quien": "Nacho", "texto": "No le cuentes a Márquez que hay tres tazas sucias en la sala de reuniones."}
+	],
+	"cafetero_chau": [
+		{"quien": "Nacho", "texto": "Dale. Si ves una caja de más, no la cuentes. Trae mala suerte."}
+	],
+	"pedidos": [
+		{"quien": "Ramiro", "si_no": "hablo_ramiro", "texto": "Ey, ¿vos también estás con pedidos? Yo ya voy por el veinte y todavía no es mediodía.", "marcar": "hablo_ramiro",
+		 "opciones": [
+			{"texto": "¿Algún truco?", "ir": "pedidos_truco"},
+			{"texto": "¿Dónde dejás las cajas?", "ir": "pedidos_carro"},
+			{"texto": "Suerte.", "ir": "pedidos_chau"}
+		 ]},
+		{"quien": "Ramiro", "si": "hablo_ramiro", "texto": "No me hables, que si me pierdo en la ubicación tengo que arrancar de nuevo.",
+		 "opciones": [
+			{"texto": "¿Algún truco?", "ir": "pedidos_truco"},
+			{"texto": "Suerte.", "ir": "pedidos_chau"}
+		 ]}
+	],
+	"pedidos_truco": [
+		{"quien": "Ramiro", "texto": "Mirá bien la chapa del rack antes de agarrar. La A-14-03 la mueve alguien de noche, te lo juro."},
+		{"quien": "Ramiro", "texto": "Y no frenes de golpe con carga, que las cajas se te van para adelante."}
+	],
+	"pedidos_carro": [
+		{"quien": "Ramiro", "texto": "En ese carro. Cuando junto seis, alguien se las lleva. Nunca vi quién."}
+	],
+	"pedidos_chau": [
+		{"quien": "Ramiro", "texto": "Gracias. Cuidá el palet, que se te baja la paletera."}
+	],
+	"barrendero": [
+		{"quien": "Beto", "si_no": "hablo_beto", "texto": "Cuidado, está recién barrido. Bueno, más o menos.", "marcar": "hablo_beto",
+		 "opciones": [
+			{"texto": "¿Hace mucho que trabajás acá?", "ir": "barrendero_tiempo"},
+			{"texto": "¿Viste algo raro de noche?", "ir": "barrendero_noche"},
+			{"texto": "Perdón, sigo.", "ir": "barrendero_chau"}
+		 ]},
+		{"quien": "Beto", "si": "hablo_beto", "texto": "Yo barro y ya. Lo que aparece en el piso no es asunto mío.",
+		 "opciones": [
+			{"texto": "¿Viste algo raro de noche?", "ir": "barrendero_noche"},
+			{"texto": "Perdón, sigo.", "ir": "barrendero_chau"}
+		 ]}
+	],
+	"barrendero_tiempo": [
+		{"quien": "Beto", "texto": "Desde antes de que pusieran los racks nuevos. Esta escoba ya vio de todo."}
+	],
+	"barrendero_noche": [
+		{"quien": "Beto", "texto": "Ruidos. Pasos en el pasillo tres cuando no hay nadie."},
+		{"quien": "Beto", "texto": "Y el elevador que se mueve solo un poquito. Pero eso debe ser el piso, que está torcido."}
+	],
+	"barrendero_chau": [
+		{"quien": "Beto", "texto": "Andá, andá. Y si rompés algo, avisá antes de que lo barra."}
+	],
+	"supervisor": [
+		{"quien": "Márquez", "si_no": "hablo_marquez", "texto": "Te estaba observando. Es parte de mi trabajo, no te lo tomes a mal.", "marcar": "hablo_marquez",
+		 "opciones": [
+			{"texto": "¿Cómo voy?", "ir": "supervisor_como"},
+			{"texto": "¿Qué anotás ahí?", "ir": "supervisor_nota"},
+			{"texto": "Con permiso.", "ir": "supervisor_chau"}
+		 ]},
+		{"quien": "Márquez", "si": "hablo_marquez", "texto": "Estoy ocupado. Ya sabés cómo es esto: cuarenta y ocho en el sistema, cuarenta y seis en el piso.",
+		 "opciones": [
+			{"texto": "¿Cómo voy?", "ir": "supervisor_como"},
+			{"texto": "Con permiso.", "ir": "supervisor_chau"}
+		 ]}
+	],
+	"supervisor_como": [
+		{"quien": "Márquez", "texto": "Mirá el desempeño arriba a la izquierda. Ahí está todo lo que pienso de vos."},
+		{"quien": "Márquez", "texto": "Eso sí: cuidado con la velocidad en los pasillos. Los racks no son decorativos."}
+	],
+	"supervisor_nota": [
+		{"quien": "Márquez", "texto": "Horarios. Quién tarda en el baño, quién toma de más café. No te digo nombres."}
+	],
+	"supervisor_chau": [
+		{"quien": "Márquez", "texto": "Seguí. Yo sigo mirando."}
+	],
+
 	"anochecer": [
 		{"quien": "Tu cabeza", "texto": "Medianoche. El depósito hace ruidos que de día no hace."}
 	]

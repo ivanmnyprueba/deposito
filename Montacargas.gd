@@ -31,6 +31,7 @@ var carro: Node3D
 var aviso: Label
 var conduciendo := false
 var vel := 0.0
+var gas_actual := 0.0   # -1..1: lo que estás apretando (para empujar cosas despacio)
 var altura := 0.0
 var altura_tope := 2.4        # Nave.gd lo sube a 6,2 adentro de la nave (afuera el techo es bajo)
 var mastil2: Node3D           # mástil interior (telescópico)
@@ -136,6 +137,7 @@ func _physics_process(delta: float) -> void:
 			gas += 1.0
 		if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 			gas -= 1.0
+		gas_actual = gas
 		var precision := Input.is_physical_key_pressed(KEY_SHIFT)
 		var freno_mano := Input.is_physical_key_pressed(KEY_SPACE)
 		var tope_ad := VEL_PRECISION if precision else VEL_MAX
@@ -318,8 +320,11 @@ func _aplicar_camara() -> void:
 # Avisa al sistema de destrucción de todo lo que tocamos este cuadro.
 # Devuelve qué fracción de la velocidad se conserva, o -1.0 si no hubo nada que romper/empujar.
 func _golpes(v_antes: float) -> float:
+	# Frenado contra algo pero apretando el acelerador: cuenta como empuje sostenido
 	if absf(v_antes) < 0.8:
-		return -1.0
+		if not conduciendo or absf(gas_actual) < 0.5:
+			return -1.0
+		v_antes = signf(gas_actual) * 1.2
 	var d := get_parent().get_node_or_null("Destruccion")
 	if d == null:
 		return -1.0

@@ -16,6 +16,10 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-19 Hark: CANAL de recepción (Q sobre un palet recibido) y 2
+  elevadoristas NPC (`Elevadorista.gd`: Gonzalo y Richard) que lo buscan y lo
+  estiban arriba en la nave. Pickers que vacían el nivel A → reposición de
+  arriba hacia abajo. Merge de `claude-wip` (empleados, racks resistentes).
 - 2026-12-19 Hark (rama `hark/nave-alta`): NAVE ALTA nueva al fondo (`Nave.gd`):
   galpón de 8,5 m, 5 pasillos N1-N5, racks de 4 niveles (A piso, B 1,9, C 3,8,
   D 5,7 m), ~300 palets livianos. Tareas de reposición (alto → picking) y
@@ -23,6 +27,7 @@
   y plan de carga del camión (lugares numerados, el fondo primero). Montacargas
   con mástil telescópico (6,2 m en la nave, 2,4 m afuera). Sin salto con la
   paletera (`player.gd`: `sin_salto`, mínimo).
+- 2026-12-19 Claude (rama `claude-wip`): 4 empleados nuevos (`Empleado.gd`, `Empleados.gd`, `CarroPedidos.gd`): Nacho (cafetero), Ramiro (pedidos), Beto (barrendero), Márquez (supervisor). Hablás con la Q. Son destruibles.
 - 2026-12-17 Hark (rama `hark/pedidos-recepcion`): estiba vista desde arriba
   mientras armás el pedido (`Estiba.gd`, física de apoyo, riesgo, HEAVY,
   sacar cajas), cajas que se caen al doblar/frenar, recepción con remito
