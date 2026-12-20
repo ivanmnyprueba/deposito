@@ -7,8 +7,8 @@ extends CharacterBody3D
 #   TRASLADO (al subir): mirás para el lado contrario a las uñas, que van
 #     atrás, así el palet no te tapa la vista. W va hacia donde mirás.
 #   CARGA: mirás las uñas; W va hacia las uñas para meterte en el rack.
-#   Tab             el equipo gira 180° sobre su eje y cambia de modo
-#                   (la vista queda donde estaba: el equipo gira debajo tuyo)
+#   Tab             el operario se da vuelta y cambia de modo, en cualquier
+#                   momento (el equipo no gira)
 #
 # Controles (siempre relativos a donde mirás):
 #   W / S           acelerar / frenar (parado, S va marcha atrás)
@@ -124,7 +124,7 @@ func _process(delta: float) -> void:
 			estado = "  ·  CARGADO"
 		elif dentro:
 			estado = "  ·  UÑAS ADENTRO: subí con el mouse"
-		aviso.text = ("CARGA (mirás las uñas)" if modo_carga else "TRASLADO (uñas atrás)") + "  ·  %d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nWASD · Tab girar 180° y cambiar modo · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
+		aviso.text = ("CARGA (mirás las uñas)" if modo_carga else "TRASLADO (uñas atrás)") + "  ·  %d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nWASD · Tab darte vuelta · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
 			roundi(absf(vel) * 3.6), altura, rad_to_deg(incl), roundi(reach * (MAST_ATRAS - MAST_ADELANTE) * 100.0), rad_to_deg(direccion), estado]
 		_mover_camara(delta)
 	elif _cerca():
@@ -541,19 +541,10 @@ func _mover_camara(delta: float) -> void:
 # ----------------------------------------------------------------------
 
 func _pedir_giro() -> void:
-	if giro_auto > 0.0:
-		return
-	if dentro:
-		_avisar("Sacá las uñas del palet antes de girar")
-		return
-	if absf(vel) > 0.3:
-		_avisar("Pará para girar")
-		return
-	base_vieja = cam_yaw
-	giro_hecho = 0.0
-	giro_auto = PI
+	# Tab: el operario se da vuelta (el equipo no gira). Se puede en cualquier momento.
 	modo_carga = not modo_carga
-	_avisar("Modo CARGA: mirás las uñas, W entra al rack" if modo_carga else "Modo TRASLADO: uñas atrás, W hacia donde mirás")
+	t_s = 0.0
+	_avisar("Mirás las UÑAS: W va hacia las uñas" if modo_carga else "Mirás al FRENTE: uñas atrás, W hacia donde mirás")
 
 
 func _girar_en_eje(delta: float) -> void:

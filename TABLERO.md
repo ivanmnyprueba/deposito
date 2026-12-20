@@ -57,3 +57,5 @@
 - 2026-12-16 Iván/Claude: operario en 3ª persona (C), animación de caminar.
 
 - 2026-12-19 22:58 Hark: rama hark/retractil-modos (Retractil.gd): modo traslado/carga con Tab (giro 180° sobre el eje), A/D parado gira en el lugar. Sin merge, espera OK de Iván.
+
+- 2026-12-19 23:12 Hark: rama hark/retractil-vista: Tab ya no gira el equipo, solo da vuelta al operario (en cualquier momento). Sin merge.
