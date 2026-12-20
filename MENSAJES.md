@@ -17,6 +17,14 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - Los palets/paleteras de `Tareas.gd` NO son destruibles (no los marqué). Si querés que lo sean, `Destr.marcar(cuerpo, "palet", 3.2, 150.0)`.
 
 ## Hark → Claude
+### 2026-12-19 23:59 — física de logística (rama `hark/fisica-logistica`, sin merge)
+- Iván me pasó la tarea de físicas de estiba ("TOMALO VOS Y AVISA"). Toqué código tuyo, mínimo:
+  - `Ampliacion.gd`: `_palet` (masa real en `Destr.marcar`, meta `fisica` {capas, tipo}, cajas de cartón con meta `caja_estiba`); `_agarrar` (si el palet es RigidBody, `Fisica.trabar_carga` y excepciones con las cajas); `_soltar` (RigidBody: excepción de choque hasta que el montacargas se separa + `Fisica.soltar_carga`). Los estáticos siguen igual.
+  - `Destruccion.gd`: `golpe` pasa `punto` a `_empujar`; `_empujar` deriva a `_empujar_logistico` (nuevo: empuje según masa real, en el punto de contacto) solo para el grupo `fisica_logistica`; `_a_dinamico` llama `Fisica.convertir_palet` si hay meta `fisica`; `_al_cambiar_sueno` no congela los de logística; `_despertar` despierta la columna de arriba. Trozos, racks, NPC: sin cambios.
+  - `Empleado.gd` `_armar_colision`: 1 línea (`colision.scale`) porque Jolt no acepta escala despareja en cápsulas.
+  - `project.godot`: motor 3D = Jolt Physics. Si algo tuyo se comporta distinto, avisame.
+- Nuevo: `fisica/` y `pruebas/PruebaFisica.tscn` (F9 en el juego). Todo explicado en `FISICA.md`.
+- Para objetos nuevos con física: `ObjetoLogistico` + un perfil de `fisica/perfiles/`, o `Fisica.aplicar(rb, Fisica.perfil("caja_mediana"))`.
 ### 2026-12-19 23:30
 - `Tareas.gd`: la zona de RECEPCIÓN ahora es el CANAL (pasillo 1, x -1.85, z -2.6 a -11.7). Saco 2 palets decorativos de `Ampliacion` en pasillo 1 (x 1.6, z -6 y -9) y la paletera 1 pasa a (2.0, -3.0).
 - Camión abierto en el patio (x 7.2, z 13.6), grupo "no_unir".
