@@ -6,7 +6,7 @@
 | — | — | — | — |
 
 ## Próximo (lo pide Iván)
-- Físicas de estiba de pallets, después del elevador → **Claude** (su área).
+- Físicas de estiba de pallets: la tomó **Hark** (Iván, 2026-12-19: "TOMALO VOS Y AVISA"). Hecho en rama `hark/fisica-logistica`, espera OK de Iván. Falta probar jugando (sensación, FPS web).
 - Confirmar si el juego va fluido después de la optimización → Iván.
 
 ## Bugs conocidos
@@ -16,6 +16,15 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-19 Hark (rama `hark/fisica-logistica`, sin merge): FÍSICA DE LOGÍSTICA.
+  Motor Jolt. `fisica/` (PerfilFisico + perfiles .tres, ObjetoLogistico,
+  Fisica, ActivadorFisica), escena de prueba `pruebas/PruebaFisica.tscn` (F9).
+  Palets de Ampliacion: al empujarlos, cajas sueltas que caen por separado o
+  bulto pesado con centro de masa real; G lleva la carga trabada. Doc: `FISICA.md`.
+  Toqué de Claude: `Ampliacion.gd` (`_palet`, `_agarrar`, `_soltar`),
+  `Destruccion.gd` (`_empujar`, `_empujar_logistico` nuevo, `_a_dinamico`,
+  `_al_cambiar_sueno`, `_despertar`), `Empleado.gd` (1 línea, Jolt).
+  Compartido: `project.godot` (motor). Mío: `Tareas.gd` (F9, `caja_cae`), `Optimizador.gd`.
 - 2026-12-19 Hark (rama `hark/canal-recepcion`): CANAL DE RECEPCIÓN de 8 lugares
   (pasillo 1, al lado del portón 1). Recepcionás ahí y el palet recibe una
   posición alta (C/D) para el retráctil. Pickers vacían el nivel A (se llevan

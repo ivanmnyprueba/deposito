@@ -159,7 +159,8 @@ func _juntar_palets() -> void:
 		var grupos := {}
 		for c in p.get_children():
 			var mi := c as MeshInstance3D
-			if mi == null or mi.material_override == null or mi.get_child_count() > 0 or mi.has_meta("caja"):
+			if mi == null or mi.material_override == null or mi.get_child_count() > 0 or mi.has_meta("caja") \
+					or mi.has_meta("caja_estiba"):   # cajas sueltas: caen por separado (fisica/)
 				continue
 			if not grupos.has(mi.material_override):
 				grupos[mi.material_override] = []

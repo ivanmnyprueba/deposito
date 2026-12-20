@@ -404,6 +404,8 @@ func _armar_colision() -> void:
 	cs.shape = cap
 	cs.position.y = 0.9 / escala
 	colision.add_child(cs)
+	# Jolt no acepta escala despareja en cápsulas: compensamos el "ancho" del empleado
+	colision.scale = Vector3(scale.y / scale.x, 1.0, scale.y / scale.z)
 	add_child(colision)
 
 
