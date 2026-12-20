@@ -410,6 +410,8 @@ func _armar_colision() -> void:
 # ---------- Lógica ----------
 
 func _process(delta: float) -> void:
+	if main == null:
+		return
 	t += delta
 	cuadro += 1
 	enfriamiento_mirar = maxf(enfriamiento_mirar - delta, 0.0)

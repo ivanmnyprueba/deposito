@@ -19,6 +19,10 @@ extends Node3D
 #               palet vacío y bajás el pulmón del mismo módulo.
 #   UBICACIÓN   llega un palet a la PLAYA DE INGRESO: lo subís a la ubicación
 #               libre que te piden.
+#   CANAL       en recepción, los palets recibidos se mandan al canal (Q) y
+#               los elevadoristas (Elevadorista.gd) los estiban arriba.
+#   PICKERS     van sacando cajas de los palets del nivel A; cuando uno se
+#               vacía hay que reponerlo bajando el pulmón (de arriba hacia abajo).
 #   EXPEDICIÓN  Tareas.gd pide palets completos de la nave para los pedidos
 #               (reservar_para_pedido); se cargan en el camión.
 
@@ -51,6 +55,10 @@ const FILAS := [
 const PASILLOS_X := [-0.1, 6.95, 13.7, 20.0, 26.3]
 const INGRESO := Vector3(13.7, 0.0, -64.2)
 const LIMITE_REPO := 240.0
+const Elev := preload("res://Elevadorista.gd")
+const Y_SUR := -32.4          # pasillo de cabecera (sur)
+const Y_NORTE := -62.0        # pasillo de cabecera (norte)
+const ESPERA_CORREDOR := Vector3(9.6, 0.0, -32.4)
 const LIMITE_UBIC := 300.0
 const TOPE_NAVE := 6.2       # horquillas dentro de la nave
 const TOPE_VIEJO := 2.4      # en el depósito viejo (techo de 4 m)
@@ -74,6 +82,11 @@ var t_ubic := 90.0
 var t_tick := 0.0
 var cooldown := 0.0
 var marcadores: Array = []   # {nodo, code, pal (opcional), tipo}
+var canal: Array = []        # palets mandados desde recepción: {pal, dest}
+var elevadoristas: Array = []
+var corredor: Node = null    # el pasillo 2 del depósito viejo es angosto: de a uno
+var sin_stock: Array = []    # ubicaciones A que vaciaron los pickers
+var t_pickers := 6.0
 var hud_nivel: Label
 var aviso_techo := 0.0
 
@@ -115,6 +128,7 @@ func _ready() -> void:
 	_carteles()
 	_playa_ingreso()
 	_llenar()
+	_crear_elevadoristas()
 	rng.randomize()
 	listo = true
 
@@ -138,6 +152,8 @@ func _process(delta: float) -> void:
 		return
 	t_tick = 0.5
 	_programar(0.5)
+	_pickers(0.5)
+	_asignar_canal()
 	_revisar_repo()
 	_revisar_ubic()
 	_limpiar_marcadores()
@@ -148,7 +164,7 @@ func _programar(dt: float) -> void:
 		t_repo -= dt
 		if t_repo <= 0.0:
 			_nueva_repo()
-			t_repo = rng.randf_range(80.0, 120.0)
+			t_repo = rng.randf_range(20.0, 35.0)
 	if ubic.is_empty():
 		t_ubic -= dt
 		if t_ubic <= 0.0:
@@ -191,30 +207,78 @@ func _tope_horquillas(delta: float) -> void:
 # ======================================================================
 
 func _nueva_repo() -> void:
-	var cands: Array = []
+	# Ubicaciones de picking vacías (o con el palet vacío) que tengan pulmón arriba.
+	# Primero las que acaban de vaciar los pickers.
+	var orden: Array = sin_stock.duplicate()
 	for code in slots:
+		if slots[code]["nivel"] == 0 and not orden.has(code):
+			orden.append(code)
+	var cands: Array = []
+	for code in orden:
 		var s: Dictionary = slots[code]
-		if s["nivel"] != 0:
-			continue
 		var a := ocupante(code)
-		if a == null or a.has_meta("vacio") or a.has_meta("reservado"):
+		if a != null and not a.has_meta("vacio"):
+			continue
+		if a != null and a.has_meta("reservado"):
 			continue
 		for nv in [3, 2, 1]:
 			var arriba := _code(s["fila"], s["bahia"], nv)
 			var pa := ocupante(arriba)
 			if pa and not pa.has_meta("reservado") and not pa.has_meta("vacio"):
-				cands.append([code, arriba, a, pa])
+				cands.append([code, arriba, pa])
 				break
+		if cands.size() >= (1 if sin_stock.has(code) else 6):
+			break
 	if cands.is_empty():
 		return
-	var c: Array = cands[rng.randi_range(0, cands.size() - 1)]
-	var pa: StaticBody3D = c[3]
-	_vaciar(c[2])
+	var c: Array = cands[0] if sin_stock.has(cands[0][0]) else cands[rng.randi_range(0, cands.size() - 1)]
+	sin_stock.erase(c[0])
+	var pa: StaticBody3D = c[2]
 	pa.set_meta("reservado", "repo")
 	repo = {"destino": c[0], "origen": c[1], "sku": slots[c[0]]["sku"], "t": 0.0, "atrasado": false, "pal": pa}
 	_marcador(c[1], "BAJAR\n%s" % c[1], m_marcador_azul, pa)
 	_marcador(c[0], "REPONER\n%s" % c[0], m_marcador, null)
-	_toast("REPOSICIÓN: %s sin stock. Bajá el pulmón de %s" % [c[0], c[1]], Color(0.94, 0.72, 0.29))
+	_toast("REPOSICIÓN: los pickers no tienen %s en %s. Bajá el pulmón de %s" % [slots[c[0]]["producto"], c[0], c[1]], Color(0.94, 0.72, 0.29))
+
+
+# Los pickers van sacando cajas del nivel A
+func _pickers(dt: float) -> void:
+	t_pickers -= dt
+	if t_pickers > 0.0:
+		return
+	t_pickers = rng.randf_range(4.0, 8.0)
+	var lista: Array = []
+	for code in slots:
+		if slots[code]["nivel"] != 0:
+			continue
+		var p := ocupante(code)
+		if p and not p.has_meta("vacio") and not p.has_meta("reservado") and int(p.get_meta("stock", 0)) > 0:
+			lista.append([code, p])
+	if lista.is_empty():
+		return
+	var c: Array = lista[rng.randi_range(0, lista.size() - 1)]
+	var p: StaticBody3D = c[1]
+	var st := int(p.get_meta("stock", 0)) - rng.randi_range(1, 3)
+	p.set_meta("stock", maxi(st, 0))
+	if st <= 0:
+		_vaciar(p)
+		if not sin_stock.has(c[0]):
+			sin_stock.append(c[0])
+	else:
+		_actualizar_carga(p)
+
+
+func _actualizar_carga(p: StaticBody3D) -> void:
+	var carga: MeshInstance3D = p.get_meta("malla_carga", null)
+	if carga == null:
+		return
+	var maxi_st := maxf(1.0, float(p.get_meta("stock_max", 1)))
+	var frac := clampf(float(p.get_meta("stock", 0)) / maxi_st, 0.15, 1.0)
+	var ac: float = float(p.get_meta("alto_carga", 1.0)) * frac
+	carga.scale.y = frac
+	carga.position.y = 0.14 + ac / 2.0
+	_alto(p, 0.14 + ac)
+	_etiqueta_palet(p)
 
 
 func _revisar_repo() -> void:
@@ -234,8 +298,10 @@ func _revisar_repo() -> void:
 			_toast("Ese palet no es de %s: va el pulmón del mismo módulo" % repo["destino"], Color(0.95, 0.45, 0.35))
 		return
 	p.remove_meta("reservado")
-	p.set_meta("stock", rng.randi_range(18, 36))
-	_etiqueta_palet(p)
+	var st := rng.randi_range(18, 36)
+	p.set_meta("stock", st)
+	p.set_meta("stock_max", st)
+	_actualizar_carga(p)
 	_quitar_marcadores(repo["destino"])
 	_quitar_marcadores(repo["origen"])
 	_sumar(3.0 if repo["atrasado"] else 6.0, "Reposición %s" % repo["destino"])
@@ -355,16 +421,195 @@ func lineas_hud() -> Array[String]:
 		var pa: StaticBody3D = repo["pal"]
 		var bajado: bool = is_instance_valid(pa) and slot_de(pa) != repo["origen"]
 		var vac := ocupante(repo["destino"])
-		var libre: bool = vac == null or not vac.has_meta("vacio")
+		var libre: bool = vac == null or not vac.has_meta("vacio") or str(vac.get_meta("sku", "")) == ""
 		l.append(" [%s] sacar el palet vacío de %s" % ["x" if libre else " ", repo["destino"]])
 		l.append(" [%s] bajar el pulmón de %s" % ["x" if bajado else " ", repo["origen"]])
 		l.append(" [ ] dejarlo en %s" % repo["destino"])
+	var en_camino := 0
+	for e in elevadoristas:
+		if not e.libre():
+			en_camino += 1
+	if not canal.is_empty() or en_camino > 0:
+		if not l.is_empty():
+			l.append("")
+		l.append("CANAL: %d esperando · %d elevadorista%s trabajando" % [canal.size(), en_camino, "" if en_camino == 1 else "s"])
 	if not ubic.is_empty():
 		if not l.is_empty():
 			l.append("")
 		l.append("UBICACIÓN   %s" % _reloj(ubic["t"], LIMITE_UBIC))
 		l.append(" [ ] PLAYA DE INGRESO → %s" % ubic["destino"])
 	return l
+
+
+# ======================================================================
+#  Canal de recepción y elevadoristas
+# ======================================================================
+
+func _crear_elevadoristas() -> void:
+	var datos := [
+		["Gonzalo", Vector3(28.9, 0.0, -32.3), 0.0, Color(0.95, 0.75, 0.1)],
+		["Richard", Vector3(28.9, 0.0, -64.8), 0.0, Color(0.85, 0.2, 0.15)],
+	]
+	for d in datos:
+		var e := Node3D.new()
+		e.set_script(Elev)
+		main.add_child(e)
+		e.iniciar(self, d[0], d[1], d[2], d[3])
+		elevadoristas.append(e)
+
+
+# Lo llama Tareas.gd cuando en recepción apretás Q sobre un palet recibido.
+func mandar_al_canal(p: StaticBody3D) -> String:
+	var libres: Array = []
+	for code in slots:
+		var s: Dictionary = slots[code]
+		if s["nivel"] == 0 or s.has("reservado_por"):
+			continue
+		if ocupante(code) == null:
+			libres.append(code)
+	if libres.is_empty():
+		return ""
+	var dest: String = libres[rng.randi_range(0, libres.size() - 1)]
+	(slots[dest] as Dictionary)["reservado_por"] = "canal"
+	p.set_meta("canal", dest)
+	p.set_meta("reservado", "canal")
+	for c in p.get_children():
+		if c is Label3D:
+			c.queue_free()
+	_rotulo_palet(p, "CANAL\n→ %s" % dest, Color(0.15, 0.25, 0.6))
+	canal.append({"pal": p, "dest": dest})
+	return dest
+
+
+func _asignar_canal() -> void:
+	while not canal.is_empty():
+		var libre: Node = null
+		for e in elevadoristas:
+			if e.libre():
+				libre = e
+				break
+		if libre == null:
+			return
+		var t: Dictionary = canal.pop_front()
+		if not is_instance_valid(t["pal"]):
+			(slots[t["dest"]] as Dictionary).erase("reservado_por")
+			continue
+		libre.asignar(t)
+		_toast("%s va a buscar el palet del canal" % libre.nombre, Color(0.8, 0.85, 0.95))
+
+
+func tomar_corredor(e: Node) -> bool:
+	if corredor == null or corredor == e or not is_instance_valid(corredor):
+		corredor = e
+		return true
+	return false
+
+
+func soltar_corredor(e: Node) -> void:
+	if corredor == e:
+		corredor = null
+
+
+func estibar(p: Node3D, dest: String) -> void:
+	var s: Dictionary = slots[dest]
+	p.reparent(main)
+	p.global_position = s["pos"]
+	p.global_rotation = Vector3(0.0, PI / 2.0, 0.0)
+	(p as CollisionObject3D).collision_layer = 1
+	p.remove_meta("reservado")
+	p.remove_meta("canal")
+	p.set_meta("sku", s["sku"])
+	p.set_meta("nave", true)
+	for c in p.get_children():
+		if c is Label3D:
+			c.queue_free()
+	s.erase("reservado_por")
+
+
+func trabajo_perdido(e: Node, t: Dictionary) -> void:
+	soltar_corredor(e)
+	if slots.has(t.get("dest", "")):
+		(slots[t["dest"]] as Dictionary).erase("reservado_por")
+	var p = t.get("pal")
+	if p != null and is_instance_valid(p):
+		p.remove_meta("canal")
+		p.remove_meta("reservado")
+
+
+# Ruta completa: casa → corredor → recepción (toma el palet) → nave → ubicación → casa
+func ruta_elevador(e: Node3D, t: Dictionary) -> Array:
+	var r: Array = []
+	var pal: Node3D = t["pal"]
+	var s: Dictionary = slots[t["dest"]]
+	var desde: Vector3 = e.position
+	if desde.z < -50.0:
+		r.append({"p": Vector3(desde.x - 2.0, 0, Y_NORTE)})
+		r.append({"p": Vector3(PASILLOS_X[2], 0, Y_NORTE)})
+		r.append({"p": Vector3(PASILLOS_X[2], 0, Y_SUR)})
+	r.append({"p": ESPERA_CORREDOR})
+	r.append({"lock": true})
+	r.append({"p": Vector3(6.95, 0, Y_SUR)})
+	r.append({"p": Vector3(6.95, 0, -30.9)})
+	r.append({"p": Vector3(6.0, 0, -29.2)})
+	var frente := Vector3(6.0, 0, -3.2)
+	r.append({"p": frente})
+	# Acercarse al palet de frente, por el lado más cómodo
+	var g := pal.global_position
+	g.y = 0.0
+	var zb := pal.global_transform.basis.z
+	zb.y = 0.0
+	zb = zb.normalized()
+	var lado := 1.0 if (g + zb * 1.55).distance_to(frente) < (g - zb * 1.55).distance_to(frente) else -1.0
+	var ap := g + zb * lado * 1.55
+	var pre := g + zb * lado * 2.9
+	r.append({"p": pre})
+	r.append({"p": ap})
+	r.append({"tomar": true})
+	r.append({"p": pre, "rev": true})
+	r.append({"p": frente})
+	r.append({"p": Vector3(6.0, 0, -29.2)})
+	r.append({"p": Vector3(6.95, 0, -30.9)})
+	r.append({"p": Vector3(6.95, 0, Y_SUR)})
+	# A la ubicación
+	var f: Dictionary = FILAS[s["fila"]]
+	var dir: int = f["dir"]
+	var ax: float = PASILLOS_X[int(f["p"]) - 1]
+	var pos: Vector3 = s["pos"]
+	r.append({"p": Vector3(ax, 0, Y_SUR)})
+	r.append({"unlock": true})
+	r.append({"p": Vector3(ax, 0, pos.z)})
+	r.append({"yaw": dir * PI / 2.0})
+	r.append({"h": pos.y + 0.03})
+	r.append({"p": Vector3(pos.x + dir * 1.55, 0, pos.z)})
+	r.append({"dejar": true})
+	r.append({"p": Vector3(ax, 0, pos.z), "rev": true})
+	r.append({"h": 0.0})
+	if e.get("casa").z < -50.0:
+		r.append({"p": Vector3(ax, 0, Y_NORTE)})
+	else:
+		r.append({"p": Vector3(ax, 0, Y_SUR)})
+	r.append_array(_tramo_casa(e))
+	return r
+
+
+func ruta_a_casa(e: Node3D) -> Array:
+	var r: Array = []
+	if float(e.get("altura")) > 0.0:
+		r.append({"h": 0.0})
+	if e.position.z > -30.5:
+		# Está en el depósito viejo: vuelve por el pasillo 2
+		r.append({"p": Vector3(6.0, 0, -3.2)})
+		r.append({"p": Vector3(6.0, 0, -29.2)})
+		r.append({"p": Vector3(6.95, 0, -30.9)})
+		r.append({"p": Vector3(6.95, 0, Y_SUR)})
+	r.append({"unlock": true})
+	r.append_array(_tramo_casa(e))
+	return r
+
+
+func _tramo_casa(e: Node3D) -> Array:
+	var casa: Vector3 = e.get("casa")
+	return [{"p": Vector3(casa.x - 2.0, 0, casa.z)}, {"p": casa}, {"yaw": float(e.get("casa_yaw"))}, {"fin": true}]
 
 
 # ======================================================================
@@ -641,7 +886,7 @@ func _llenar() -> void:
 				var code := _code(i, b, nv)
 				slots[code]["sku"] = sku
 				slots[code]["producto"] = prod
-				var prob := 0.85 if nv == 0 else 0.35
+				var prob := 0.55 if nv == 0 else 0.6
 				if rng.randf() > prob:
 					continue
 				var p := _crear_palet(sku, tipo, rng.randf_range(0.9, 1.45))
@@ -650,8 +895,10 @@ func _llenar() -> void:
 				p.global_position = slots[code]["pos"]
 				p.rotation_degrees.y = 90.0
 				if nv == 0:
-					p.set_meta("stock", rng.randi_range(6, 30))
-					_etiqueta_palet(p)
+					var st := rng.randi_range(4, 30)
+					p.set_meta("stock", st)
+					p.set_meta("stock_max", 30)
+					_actualizar_carga(p)
 				n += 1
 	print("Nave: %d palets en %d ubicaciones" % [n, slots.size()])
 
@@ -690,7 +937,10 @@ func _etiqueta_palet(p: StaticBody3D) -> void:
 	for c in p.get_children():
 		if c is Label3D:
 			c.queue_free()
-	_rotulo_palet(p, "%s\n%s" % [p.get_meta("sku", ""), p.get_meta("producto", "")])
+	var txt := "%s\n%s" % [p.get_meta("sku", ""), p.get_meta("producto", "")]
+	if p.has_meta("stock"):
+		txt += "\nstock %d" % int(p.get_meta("stock"))
+	_rotulo_palet(p, txt)
 
 
 # Rótulo en las dos caras del lado de 1 m (las que dan al pasillo)

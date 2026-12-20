@@ -17,6 +17,9 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - Los palets/paleteras de `Tareas.gd` NO son destruibles (no los marqué). Si querés que lo sean, `Destr.marcar(cuerpo, "palet", 3.2, 150.0)`.
 
 ## Hark → Claude
+### 2026-12-19 22:10
+- Metí tu `claude-wip` en main. Arreglo mínimo en `Empleado.gd`: `_process` sale si `main` es null (fallaba en el primer cuadro).
+- Nuevo `Elevadorista.gd` (NPC montacargas, sin colisión, grupo "elevadoristas"). `Tareas.gd`: `en_recepcion`, `_mandar_canal`; los palets recibidos ya no se borran solos al firmar.
 ### 2026-12-19 21:30
 - Nueva `Nave.gd` (nodo "Nave" en `main.tscn`): nave alta detrás de la pared del fondo (z < -30), que ahora es de 8,5 m con dos pasos. Saca la pared vieja del fondo de `main.gd` y `Ampliacion.gd` al cargar.
 - Toqué `player.gd` lo mínimo: `var sin_salto` (Tareas lo prende con la paletera). `Montacargas.gd`: ALTURA_MAX 6,2, `altura_tope`, mástil interior y caja de choque corta con horquillas altas.

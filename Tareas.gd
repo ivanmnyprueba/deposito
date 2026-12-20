@@ -52,6 +52,7 @@ var col_extra: CollisionShape3D = null
 var minijuego: CanvasLayer = null
 
 var pedido := {}
+var en_recepcion: Array = []        # palets recibidos que todavía no mandaste al canal
 var descarga := {}
 var n_pedido := 472
 var n_descarga := 0
@@ -315,6 +316,8 @@ func _nuevo_pedido() -> void:
 
 
 func _nueva_descarga() -> void:
+	if _pendientes_canal() > 0:
+		_sumar(-2.0, "Recepción ocupada: había palets sin mandar al canal")
 	n_descarga += 1
 	descarga = {"id": n_descarga, "palets": [], "tiempo": 0.0, "estado": "esperando", "atrasado": false}
 	_llamar_camion(0)
@@ -559,6 +562,12 @@ func _accion_q() -> Dictionary:
 				if ZONA_REC.has_point(Vector2(g.x, g.z)):
 					cand.append({"texto": "[Q] recepcionar palet (contar y revisar contra el remito)", "fn": _recepcionar.bind(pal), "punto": g + Vector3(0, 0.6, 0), "radio": 2.4})
 
+		# Canal: los palets recibidos se mandan a los elevadoristas
+		for pal in en_recepcion:
+			if not is_instance_valid(pal) or not _apoyado(pal) or pal.has_meta("canal"):
+				continue
+			cand.append({"texto": "[Q] mandar al CANAL (lo estiban los elevadoristas)", "fn": _mandar_canal.bind(pal), "punto": pal.global_position + Vector3(0, 0.6, 0), "radio": 2.4})
+
 		# Camionero
 		for p in portones:
 			var cam = p["camion"]
@@ -634,6 +643,8 @@ func _respuesta_recepcion(n: int, pal: StaticBody3D) -> void:
 	var real: String = pal.get_meta("novedad")
 	var resp: String = ["ok", "faltan", "sobran", "dañada"][n]
 	pal.set_meta("recibido", true)
+	if not en_recepcion.has(pal):
+		en_recepcion.append(pal)
 	var l := Label3D.new()
 	l.text = "RECIBIDO"
 	l.font_size = 56
@@ -653,6 +664,26 @@ func _respuesta_recepcion(n: int, pal: StaticBody3D) -> void:
 		_toast("Todo recepcionado: firmale el remito al camionero", Color(0.94, 0.72, 0.29))
 
 
+func _mandar_canal(pal: StaticBody3D) -> void:
+	var nave := main.get_node_or_null("Nave")
+	if nave == null or not nave.has_method("mandar_al_canal"):
+		return
+	var dest: String = nave.mandar_al_canal(pal)
+	if dest == "":
+		_toast("No hay ubicaciones libres en la nave", Color(0.9, 0.5, 0.3))
+		return
+	en_recepcion.erase(pal)
+	_sumar(1.0, "Palet al canal → %s" % dest)
+
+
+func _pendientes_canal() -> int:
+	var n := 0
+	for p in en_recepcion:
+		if is_instance_valid(p) and not p.has_meta("canal"):
+			n += 1
+	return n
+
+
 func _firmar_remito() -> void:
 	if descarga.is_empty():
 		return
@@ -664,11 +695,10 @@ func _firmar_remito() -> void:
 	var lista: Array = descarga["palets"]
 	descarga = {}
 	t_prox_descarga = 150.0
-	get_tree().create_timer(40.0).timeout.connect(func():
-		for p in lista:
-			if is_instance_valid(p) and _apoyado(p):
-				p.queue_free()
-	)
+	for p in lista:
+		if is_instance_valid(p) and not en_recepcion.has(p) and not p.has_meta("canal"):
+			en_recepcion.append(p)
+	_toast("Mandá los palets recibidos al CANAL [Q] para que los elevadoristas los estiben", Color(0.94, 0.72, 0.29))
 
 
 func _preguntar(texto: String, opciones: Array, fn: Callable) -> void:
@@ -2196,6 +2226,10 @@ func _actualizar_hud(delta: float) -> void:
 			lineas.append(" [%s] bajar palets a RECEPCIÓN  %d/%d" % ["x" if descarga.get("en_zona", 0) >= tot else " ", descarga.get("en_zona", 0), tot])
 			lineas.append(" [%s] recepcionar (contar y revisar)  %d/%d" % ["x" if _recibidos() >= tot else " ", _recibidos(), tot])
 			lineas.append(" [ ] firmar el remito con el camionero")
+	var pend := _pendientes_canal()
+	if pend > 0:
+		lineas.append("")
+		lineas.append("RECEPCIÓN: %d palet%s para mandar al CANAL [Q]" % [pend, "" if pend == 1 else "s"])
 	var nave := main.get_node_or_null("Nave")
 	if nave and nave.has_method("lineas_hud"):
 		var ln: Array = nave.lineas_hud()

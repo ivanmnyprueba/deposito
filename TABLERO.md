@@ -16,6 +16,10 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-19 Hark: CANAL de recepción (Q sobre un palet recibido) y 2
+  elevadoristas NPC (`Elevadorista.gd`: Gonzalo y Richard) que lo buscan y lo
+  estiban arriba en la nave. Pickers que vacían el nivel A → reposición de
+  arriba hacia abajo. Merge de `claude-wip` (empleados, racks resistentes).
 - 2026-12-19 Hark (rama `hark/nave-alta`): NAVE ALTA nueva al fondo (`Nave.gd`):
   galpón de 8,5 m, 5 pasillos N1-N5, racks de 4 niveles (A piso, B 1,9, C 3,8,
   D 5,7 m), ~300 palets livianos. Tareas de reposición (alto → picking) y
