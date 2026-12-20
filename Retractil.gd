@@ -431,13 +431,11 @@ func _palet_logica(_delta: float) -> void:
 			_soltar_col()
 			palet = null
 			return
-		# ¿Se apoyó en algo? (piso, rack, camión, otro palet)
-		var desde := palet.global_position + Vector3(0, 0.06, 0)
-		var q := PhysicsRayQueryParameters3D.create(desde, desde + Vector3(0, -0.5, 0))
-		q.exclude = [palet.get_rid(), get_rid()]
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if hit and palet.global_position.y <= hit.position.y + 0.004 and altura_obj < altura + 0.001:
-			_apoyar_palet(hit.position.y)
+		# ¿Se apoyó en algo? (piso, rack, camión, otro palet). Varios rayos: en
+		# el rack el palet se apoya en los largueros, no en el medio.
+		var y_apoyo := _apoyo_y(palet)
+		if y_apoyo > -INF and palet.global_position.y <= y_apoyo + 0.004 and altura_obj < altura + 0.001:
+			_apoyar_palet(y_apoyo)
 		_ajustar_col_carga()
 		return
 	if dentro == null or info.is_empty():
@@ -468,6 +466,11 @@ func _palet_logica(_delta: float) -> void:
 		carro.position.y = altura
 
 
+# Altura donde se apoya el palet (toda la huella: en el rack, los largueros), o -INF
+func _apoyo_y(p: Node3D) -> float:
+	return Fisica.apoyo_palet(p, [p.get_rid(), get_rid()])
+
+
 func _levantar(p: StaticBody3D) -> void:
 	dentro = null
 	palet = p
@@ -494,6 +497,8 @@ func _apoyar_palet(y: float) -> void:
 	dentro = p
 	rearmar = true
 	info = _evaluar(p)
+	# Física: si quedó en altura, al sacar las uñas se prueba si está bien apoyado
+	Fisica.palet_apoyado(p, self)
 
 
 func _ajustar_col_carga() -> void:

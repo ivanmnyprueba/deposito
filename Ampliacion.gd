@@ -148,16 +148,9 @@ func _soltar() -> void:
 	if not (p is RigidBody3D):
 		mc.remove_collision_exception_with(p)
 	# Lo bajamos hasta que se apoye en el piso o arriba de otro palet.
-	# Hark (física): varios rayos, porque en los racks de la nave el palet se
-	# apoya en los largueros (el medio está hueco).
-	var y_apoyo := -INF
-	for off in [Vector3.ZERO, Vector3(0.5, 0, 0.42), Vector3(-0.5, 0, 0.42), Vector3(0.5, 0, -0.42), Vector3(-0.5, 0, -0.42)]:
-		var desde: Vector3 = p.to_global(off) + Vector3(0.0, 0.1, 0.0)
-		var q := PhysicsRayQueryParameters3D.create(desde, desde + Vector3(0.0, -8.0, 0.0))
-		q.exclude = [p.get_rid(), mc.get_rid()]
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if hit:
-			y_apoyo = maxf(y_apoyo, hit.position.y)
+	# Hark (física): se prueba toda la huella del palet, porque en los racks de
+	# la nave el palet se apoya en los largueros (el medio está hueco).
+	var y_apoyo := Fisica.apoyo_palet(p as Node3D, [p.get_rid(), mc.get_rid()], 8.0)
 	if y_apoyo > -INF:
 		p.global_position.y = y_apoyo
 	if p is RigidBody3D:

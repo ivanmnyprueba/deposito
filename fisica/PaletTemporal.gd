@@ -114,6 +114,8 @@ func _iniciar(p: StaticBody3D) -> Dictionary:
 	p.collision_layer = 0
 	temporales.append(t)
 	set_physics_process(true)
+	if OS.has_environment("DBG_FISICA"):
+		print("[PaletTemporal] inicia ", p.name, " en ", t["code"], " y0=", t["y0"], " masa=", rb.mass)
 	return t
 
 
@@ -184,6 +186,8 @@ func _se_tocan(q: Node, p: Node3D) -> bool:
 
 # Se asentó derecho: vuelve a ser estático (el mismo nodo) y se borra el doble
 func _asentar(t: Dictionary) -> void:
+	if OS.has_environment("DBG_FISICA"):
+		print("[PaletTemporal] asienta ", t["p"].name, " t=", t["t"], " pos=", t["rb"].global_position)
 	var p: StaticBody3D = t["p"]
 	var rb: RigidBody3D = t["rb"]
 	var tf := rb.global_transform
@@ -199,6 +203,8 @@ func _asentar(t: Dictionary) -> void:
 # Se cayó: las mallas pasan al doble, que queda como objeto de logística
 func _caer(t: Dictionary) -> void:
 	temporales.erase(t)
+	if OS.has_environment("DBG_FISICA"):
+		print("[PaletTemporal] SE CAE ", t["p"].name, " t=", t["t"])
 	var p: StaticBody3D = t["p"]
 	var rb: RigidBody3D = t["rb"]
 	var nave := _nave(p)
@@ -208,7 +214,7 @@ func _caer(t: Dictionary) -> void:
 	for k in ["sku", "producto", "nave", "pedido", "carga_tipo"]:
 		if p.has_meta(k):
 			rb.set_meta(k, p.get_meta(k))
-	var malla_carga = p.get_meta("malla_carga", null)
+	var malla_carga = p.get_meta("malla_carga") if p.has_meta("malla_carga") else null
 	p.remove_from_group("palets")
 	p.collision_layer = 0
 	p.queue_free()

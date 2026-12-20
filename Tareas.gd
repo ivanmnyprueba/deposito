@@ -1451,7 +1451,8 @@ func _crear_palet(pos: Vector3, giro: float, tipo: int, capas: int) -> StaticBod
 			for _i in capas:
 				for sx in [-0.3, 0.3]:
 					for sz in [-0.24, 0.24]:
-						_caja(p, Vector3(sx, yy + 0.15, sz), Vector3(0.56, 0.29, 0.46), m_carton_a if rng.randf() < 0.5 else m_carton_b)
+						var cj := _caja(p, Vector3(sx, yy + 0.15, sz), Vector3(0.56, 0.29, 0.46), m_carton_a if rng.randf() < 0.5 else m_carton_b)
+						cj.set_meta("caja_estiba", true)   # física: si el palet se cae, cada caja por su cuenta
 				yy += 0.3
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -1461,6 +1462,8 @@ func _crear_palet(pos: Vector3, giro: float, tipo: int, capas: int) -> StaticBod
 	cs.position.y = (0.15 + h) / 2.0
 	p.add_child(cs)
 	p.set_meta("alto", 0.15 + h)
+	# Física (fisica/PaletTemporal.gd): cartón = cajas sueltas, cajón y film = un bloque
+	p.set_meta("carga_tipo", {0: "suelta", 1: "cajon", 2: "bloque"}.get(tipo, "bloque"))
 	return p
 
 

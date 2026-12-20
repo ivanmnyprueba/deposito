@@ -560,3 +560,30 @@ static func golpear_palet(p: Node3D, impulso: Vector3, punto: Vector3) -> void:
 	var t := palet_temporal(p)
 	if t:
 		t.golpear(p, impulso, punto)
+
+
+## Altura donde se apoyaría un palet si lo bajás (el punto más alto que toca
+## su base, en toda la huella 1,2 x 1,0): piso, largueros de rack, otro palet,
+## camión. -INF si no hay nada en 'bajada' m. excluir: RIDs a ignorar.
+## (Con rayos sueltos se escapaba el larguero cuando el palet está corrido.)
+static func apoyo_palet(p: Node3D, excluir: Array, bajada := 0.5) -> float:
+	if not p.is_inside_tree():
+		return -INF
+	var q := PhysicsShapeQueryParameters3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(PALET_LARGO - 0.04, 0.02, PALET_ANCHO - 0.04)
+	q.shape = bs
+	var b := p.global_transform.basis.orthonormalized()
+	var arriba := 0.1
+	q.transform = Transform3D(b, p.global_position + Vector3(0, arriba, 0))
+	q.motion = Vector3(0, -bajada - arriba, 0)
+	q.exclude = excluir
+	q.collision_mask = CAPA_MUNDO
+	var esp := p.get_world_3d().direct_space_state
+	var r := esp.cast_motion(q)
+	if r.is_empty() or r[0] >= 1.0:
+		return -INF
+	if r[0] <= 0.0:
+		return p.global_position.y      # ya está tocando (se pasó un poquito): ahí
+	# la cara de abajo de la caja de prueba toca algo en esta altura
+	return p.global_position.y + arriba - 0.01 - (bajada + arriba) * float(r[0])
