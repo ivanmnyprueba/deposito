@@ -228,11 +228,15 @@ func _caer(t: Dictionary) -> void:
 	rb.add_to_group("palets_caidos")
 	rb.add_to_group("palets_fisicos")
 	var cajas := 0
+	var t0 := Time.get_ticks_usec()
 	if _tipo_carga(rb) == "suelta":
 		cajas = _desarmar(rb, t, malla_carga)
+	var t1 := Time.get_ticks_usec()
 	Fisica.asegurar_activador(rb)
 	if nave and nave.has_method("palet_caido"):
 		nave.palet_caido(str(t["code"]), rb, cajas)
+	if OS.has_environment("DBG_FISICA"):
+		print("[PaletTemporal] desarmar %.1f ms, aviso %.1f ms" % [(t1 - t0) / 1000.0, (Time.get_ticks_usec() - t1) / 1000.0])
 
 
 # Cartón: el palet queda vacío y cada caja es su propio cuerpo (con la

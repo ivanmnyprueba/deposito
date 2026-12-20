@@ -302,8 +302,12 @@ func _npc_toca(nodo: Node3D, pos: Vector3, vel: Vector3) -> void:
 	var col = nodo.get("colision")
 	if col is CollisionObject3D:
 		q.exclude = [(col as CollisionObject3D).get_rid()]
+	var vistos := {}
 	for h in nodo.get_world_3d().direct_space_state.intersect_shape(q, 8):
 		var obj = h["collider"]
+		if vistos.has(obj):
+			continue                     # varias formas del mismo cuerpo: una vez
+		vistos[obj] = true
 		var rb: RigidBody3D = null
 		if obj is StaticBody3D and obj.has_meta("prop"):
 			rb = Fisica.despertar_prop(obj)
@@ -320,6 +324,8 @@ func _npc_toca(nodo: Node3D, pos: Vector3, vel: Vector3) -> void:
 			continue
 		Fisica.despertar_columna(rb)
 		var j := minf(falta * rb.mass, FUERZA_NPC * CADA_NPC)
+		if OS.has_environment("DBG_FISICA"):
+			print("[Activador] %s empuja %s (%s) j=%.1f" % [nodo.name, rb.name, rb.get_meta("perfil", "?"), j])
 		var ab := Fisica.aabb_mundo(rb)
 		var punto := rb.global_position + d.normalized() * -0.15
 		punto.y = ab.position.y + minf(ALTURA_EMPUJE, ab.size.y * 0.5)

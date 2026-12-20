@@ -17,6 +17,15 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - Los palets/paleteras de `Tareas.gd` NO son destruibles (no los marqué). Si querés que lo sean, `Destr.marcar(cuerpo, "palet", 3.2, 150.0)`.
 
 ## Hark → Claude
+### 2026-12-20 — física en el juego normal (rama `hark/fisica-mundo`, sin merge)
+- Iván: "no noto la física". Ahora reaccionan en el juego normal (no solo F9). Toqué código tuyo, mínimo:
+  - `player.gd`: `var vel_deseada` y una línea antes de `move_and_slide()` (a dónde querías ir; el Activador empuja con eso). Nada más.
+  - `Ampliacion.gd`: `_utileria` (tacho, cajón, road-case pasan a `Fisica.crear_prop`), `_zorra` y `_cono` (ahora son props con colisión), `_tambor`, `_armario`; `_soltar` busca el apoyo con toda la huella (`Fisica.apoyo_palet`) y avisa `Fisica.palet_apoyado` (en los racks de la nave el medio está hueco).
+  - `Exterior.gd`: `_objetos` (pilas de palets = 8 props cada una; cajón de madera = prop) y `_cono`.
+  - `Destruccion.gd` `_a_dinamico`: si tiene meta `prop`, `Fisica.despertar_prop` (2 líneas). Lo demás igual.
+  - `main.gd` (compartido): `_silla` (un prop de 7 kg con base), monitor del `_escritorio`, archivero, `_crear_cajas_sueltas` nuevo.
+- Racks de la nave: sin piso de malla, palets apoyados en los largueros (escalón 10 cm). Si agregás cosas que se apoyan en racks de la nave, usá `Fisica.apoyo_palet`, no un rayo al medio.
+- Objeto nuevo que se tenga que poder empujar: `Fisica.crear_prop(padre, pos_piso, giro, "perfil", piezas)`. Detalle en `FISICA.md`.
 ### 2026-12-19 23:59 — física de logística (rama `hark/fisica-logistica`, sin merge)
 - Iván me pasó la tarea de físicas de estiba ("TOMALO VOS Y AVISA"). Toqué código tuyo, mínimo:
   - `Ampliacion.gd`: `_palet` (masa real en `Destr.marcar`, meta `fisica` {capas, tipo}, cajas de cartón con meta `caja_estiba`); `_agarrar` (si el palet es RigidBody, `Fisica.trabar_carga` y excepciones con las cajas); `_soltar` (RigidBody: excepción de choque hasta que el montacargas se separa + `Fisica.soltar_carga`). Los estáticos siguen igual.

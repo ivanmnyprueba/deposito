@@ -16,6 +16,17 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-20 Hark (rama `hark/fisica-mundo`, sin merge): FÍSICA EN EL JUEGO
+  NORMAL. Props (sillas, monitores, archivero, cajas sueltas, conos, tacho,
+  zorras, tambores, armarios, cajones, pilas de palets) quietos = costo cero,
+  al tocarlos (jugador, empleados, montacargas, retráctil) se mueven según su
+  masa. Racks de la nave sin piso: el palet se apoya en los largueros; bien
+  puesto queda, muy adentro/afuera se cae (cartón en cajas, film en bloque).
+  Doc: `FISICA.md`. Toqué de Claude: `player.gd` (`vel_deseada`, 2 líneas),
+  `Ampliacion.gd` (`_utileria`, `_zorra`, `_cono`, `_tambor`, `_armario`,
+  `_soltar`), `Exterior.gd` (`_objetos`, `_cono`), `Destruccion.gd`
+  (`_a_dinamico`, 2 líneas). Compartido: `main.gd` (`_silla`, `_escritorio`,
+  archivero, `_crear_cajas_sueltas`). Mío: `Nave.gd`, `Retractil.gd`, `Tareas.gd`, `fisica/`.
 - 2026-12-19 Hark (rama `hark/fisica-logistica`, sin merge): FÍSICA DE LOGÍSTICA.
   Motor Jolt. `fisica/` (PerfilFisico + perfiles .tres, ObjetoLogistico,
   Fisica, ActivadorFisica), escena de prueba `pruebas/PruebaFisica.tscn` (F9).

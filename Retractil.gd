@@ -130,6 +130,10 @@ func _process(delta: float) -> void:
 		var estado := ""
 		if palet:
 			estado = "  ·  CARGADO"
+			# Física: si el palet va en la punta, al meterlo hasta el tope queda
+			# muy adentro del rack y se cae (fisica/PaletTemporal.gd)
+			if palet.position.z < -0.75:
+				estado += " (¡en la punta de las uñas!)"
 		elif dentro:
 			estado = "  ·  UÑAS ADENTRO: subí con el mouse"
 		aviso.text = ("CARGA (mirás las uñas)" if modo_carga else "TRASLADO (uñas atrás)") + "  ·  %d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nWASD · Tab darte vuelta · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
