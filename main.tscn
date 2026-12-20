@@ -10,12 +10,16 @@
 [ext_resource type="Script" path="res://Ciclo.gd" id="8_ciclo"]
 [ext_resource type="Script" path="res://Optimizador.gd" id="9_opt"]
 [ext_resource type="Script" path="res://Nave.gd" id="10_nave"]
+[ext_resource type="Script" path="res://Retractil.gd" id="11_ret"]
 
 [node name="Main" type="Node3D" unique_id=1898310302]
 script = ExtResource("1")
 
 [node name="Montacargas" type="CharacterBody3D" parent="." unique_id=1547929422]
 script = ExtResource("2")
+
+[node name="Retractil" type="CharacterBody3D" parent="."]
+script = ExtResource("11_ret")
 
 [node name="Ampliacion" type="Node3D" parent="." unique_id=1379283692]
 script = ExtResource("3")

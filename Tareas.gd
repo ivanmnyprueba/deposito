@@ -40,6 +40,7 @@ var main: Node3D
 var amp: Node
 var jugador: CharacterBody3D
 var mc: Node3D
+var ret: Node3D                   # el retráctil de adentro
 var rng := RandomNumberGenerator.new()
 var listo := false
 
@@ -134,6 +135,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	amp = main.get_node_or_null("Ampliacion")
 	mc = main.get_node_or_null("Montacargas")
+	ret = main.get_node_or_null("Retractil")
 	jugador = main.get("jugador")
 	_abrir_huecos()
 	_mover_utileria()
@@ -233,7 +235,7 @@ func _red_de_seguridad(delta: float) -> void:
 
 
 func _manejando() -> bool:
-	return mc != null and bool(mc.get("conduciendo"))
+	return (mc != null and bool(mc.get("conduciendo"))) or (ret != null and bool(ret.get("conduciendo")))
 
 
 # ======================================================================
@@ -1830,7 +1832,7 @@ func _revisar_camiones_salida() -> void:
 			continue
 		# No arranca mientras haya alguien adentro o en la rampa
 		var libre := true
-		for n in [jugador, mc]:
+		for n in [jugador, mc, ret]:
 			if n == null:
 				continue
 			var l: Vector3 = cam.to_local(n.global_position)

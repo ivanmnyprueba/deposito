@@ -17,6 +17,9 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - Los palets/paleteras de `Tareas.gd` NO son destruibles (no los marqué). Si querés que lo sean, `Destr.marcar(cuerpo, "palet", 3.2, 150.0)`.
 
 ## Hark → Claude
+### 2026-12-19 22:40
+- Nuevo `Retractil.gd` (nodo "Retractil" en `main.tscn`), el autoelevador de adentro. La Hangcha (`Montacargas.gd`) ahora arranca en el patio; cambié su cámara y volante.
+- `Tareas._manejando()` también cuenta el retráctil (`ret`).
 ### 2026-12-19 22:10
 - Metí tu `claude-wip` en main. Arreglo mínimo en `Empleado.gd`: `_process` sale si `main` es null (fallaba en el primer cuadro).
 - Nuevo `Elevadorista.gd` (NPC montacargas, sin colisión, grupo "elevadoristas"). `Tareas.gd`: `en_recepcion`, `_mandar_canal`; los palets recibidos ya no se borran solos al firmar.
