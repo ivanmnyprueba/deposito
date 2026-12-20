@@ -174,21 +174,25 @@ func _programar(dt: float) -> void:
 
 # El techo del depósito viejo es de 4 m: ahí las horquillas no suben tanto.
 func _tope_horquillas(delta: float) -> void:
-	if mc == null:
-		return
-	var g := mc.global_position
-	var en_nave := g.z < Z0 - 0.3 and g.x > XA and g.x < XB
-	mc.set("altura_tope", TOPE_NAVE if en_nave else TOPE_VIEJO)
 	aviso_techo = maxf(0.0, aviso_techo - delta)
-	if not en_nave and float(mc.get("altura")) > TOPE_VIEJO + 0.05 and aviso_techo <= 0.0:
-		aviso_techo = 5.0
-		_toast("¡Horquillas altas! Afuera de la nave el techo es bajo", Color(0.95, 0.55, 0.3))
-	# Indicador de nivel mientras manejás en la nave
-	var manejando := bool(mc.get("conduciendo"))
-	if not manejando or not en_nave:
+	var manejado: Node3D = null
+	for v in [mc, main.get_node_or_null("Retractil")]:
+		if v == null:
+			continue
+		var g: Vector3 = v.global_position
+		var en_nave := g.z < Z0 - 0.3 and g.x > XA and g.x < XB
+		v.set("altura_tope", (TOPE_NAVE if v == mc else 7.0) if en_nave else TOPE_VIEJO)
+		if bool(v.get("conduciendo")):
+			if not en_nave and float(v.get("altura")) > TOPE_VIEJO + 0.05 and aviso_techo <= 0.0:
+				aviso_techo = 5.0
+				_toast("¡Uñas altas! Afuera de la nave el techo es bajo", Color(0.95, 0.55, 0.3))
+			if en_nave:
+				manejado = v
+	if manejado == null:
 		hud_nivel.visible = false
 		return
-	var alt := float(mc.get("altura"))
+	# Indicador de nivel mientras manejás en la nave
+	var alt := float(manejado.get("altura"))
 	var txt := ""
 	for i in range(1, NIVELES.size()):
 		var n: float = NIVELES[i]
@@ -912,8 +916,11 @@ func _crear_palet(sku: String, tipo: int, alto_carga: float) -> StaticBody3D:
 	p.add_to_group("palets")
 	p.set_meta("sku", sku)
 	p.set_meta("nave", true)
-	var base := _caja(p, Vector3(0, 0.07, 0), Vector3(1.2, 0.14, 1.0), m_madera)
+	var base := MeshInstance3D.new()
+	base.mesh = _malla_base()
+	base.material_override = m_madera
 	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.add_child(base)
 	var carga := _caja(p, Vector3(0, 0.14 + alto_carga / 2.0, 0), Vector3(1.12, alto_carga, 0.94), m_cargas[tipo % m_cargas.size()])
 	carga.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.set_meta("malla_carga", carga)
@@ -924,6 +931,23 @@ func _crear_palet(sku: String, tipo: int, alto_carga: float) -> StaticBody3D:
 	p.add_child(cs)
 	_alto(p, 0.14 + alto_carga)
 	return p
+
+
+# Base del palet con los huecos para las uñas (una sola malla compartida)
+var _base_cache: ArrayMesh = null
+func _malla_base() -> ArrayMesh:
+	if _base_cache:
+		return _base_cache
+	var st := SurfaceTool.new()
+	var piezas := [[Vector3(0, 0.13, 0), Vector3(1.2, 0.04, 1.0)]]
+	for sx in [-0.55, 0.0, 0.55]:
+		piezas.append([Vector3(sx, 0.055, 0), Vector3(0.1, 0.11, 1.0)])
+	for pz in piezas:
+		var bm := BoxMesh.new()
+		bm.size = pz[1]
+		st.append_from(bm, 0, Transform3D(Basis(), pz[0]))
+	_base_cache = st.commit()
+	return _base_cache
 
 
 func _alto(p: StaticBody3D, alto: float) -> void:

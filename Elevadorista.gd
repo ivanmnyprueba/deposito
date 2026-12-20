@@ -113,6 +113,9 @@ func _bloqueado(dirv: Vector3, delta: float) -> bool:
 		otros.append(j)
 	if nave.mc:
 		otros.append(nave.mc)
+	var rt = nave.main.get_node_or_null("Retractil")
+	if rt:
+		otros.append(rt)
 	var trabado_por_otro := false
 	for e in get_tree().get_nodes_in_group("elevadoristas"):
 		if e != self:

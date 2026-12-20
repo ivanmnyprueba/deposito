@@ -37,7 +37,8 @@ var altura_tope := 2.4        # Nave.gd lo sube a 6,2 adentro de la nave (afuera
 var mastil2: Node3D           # mástil interior (telescópico)
 var vel_horq := 0.0
 var direccion := 0.0          # ángulo actual de las ruedas traseras (rad)
-var mira_yaw := 0.0           # hacia dónde mirás, relativo a la trompa
+var mira_yaw := 0.0           # la cámara mira al frente (o atrás en reversa)
+var volante_in := 0.0         # -1..1: el mouse mueve el volante
 var mira_pitch := 0.0
 var cabeceo := 0.0            # la cabina se va para adelante al frenar
 var rolido := 0.0
@@ -72,8 +73,9 @@ var mat_acero: StandardMaterial3D
 
 
 func _ready() -> void:
-	position = Vector3(-1.0, 0.05, -20.0)
-	rotation_degrees.y = 12.0
+	# La Hangcha queda afuera, en el patio de camiones (adentro va el retráctil)
+	position = Vector3(15.3, 0.05, 9.0)
+	rotation_degrees.y = 0.0
 	_armar()
 	_crear_aviso()
 	_crear_audio()
@@ -90,7 +92,7 @@ func _process(delta: float) -> void:
 		aviso.visible = true
 		var kmh := absf(vel) * 3.6
 		var modo := "  PRECISIÓN" if Input.is_physical_key_pressed(KEY_SHIFT) else ""
-		aviso.text = "%d km/h  ·  horquillas %.2f m%s\nMouse dirige | W acelera | S frena/atrás | Shift precisión | Espacio freno | R/F horquillas | C cámara | E bajarte" % [roundi(kmh), altura, modo]
+		aviso.text = "%d km/h  ·  horquillas %.2f m%s\nMouse ↔ volante, ↕ mirar | W acelera | S frena/atrás | Shift precisión | Espacio freno | R/F horquillas | C cámara | E bajarte" % [roundi(kmh), altura, modo]
 	elif _cerca():
 		aviso.visible = true
 		aviso.text = "[E] subir al montacargas"
@@ -123,7 +125,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var s := SENS_MOUSE * (0.55 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0)
-		mira_yaw = clampf(mira_yaw - event.relative.x * s, deg_to_rad(-165.0), deg_to_rad(165.0))
+		volante_in = clampf(volante_in - event.relative.x * s * 1.6, -1.0, 1.0)
 		mira_pitch = clampf(mira_pitch - event.relative.y * s, deg_to_rad(-60.0), deg_to_rad(50.0))
 
 
@@ -161,17 +163,11 @@ func _physics_process(delta: float) -> void:
 		else:
 			vel = move_toward(vel, 0.0, RODADO * (1.3 if cargado else 1.0) * delta)
 
-		# Dirección con el mouse: las ruedas traseras buscan que la trompa
-		# (o la cola, si vas marcha atrás mirando para atrás) apunte a la vista.
-		var rel := mira_yaw
-		var atras := vel < -0.05 or (gas < 0.0 and vel <= 0.05)
-		var objetivo := 0.0
-		if atras:
-			if absf(rel) > PI / 2.0:
-				rel = wrapf(rel - PI, -PI, PI)
-			objetivo = -rel * GANANCIA
-		else:
-			objetivo = rel * GANANCIA
+		# Dirección: el mouse mueve el volante (la cámara sigue mirando al frente).
+		# Andando rápido el volante se endereza solo de a poco.
+		if absf(vel) > 1.5:
+			volante_in = move_toward(volante_in, 0.0, 0.3 * delta)
+		var objetivo := volante_in * DIR_MAX
 		var lim := lerpf(DIR_MAX, DIR_MAX_RAPIDO, clampf(absf(vel) / VEL_MAX, 0.0, 1.0))
 		if precision:
 			lim = minf(lim, DIR_MAX * 0.8)
@@ -212,8 +208,6 @@ func _physics_process(delta: float) -> void:
 	var desde_pivote := global_position - pivote
 	var corrimiento := desde_pivote.rotated(Vector3.UP, giro_yaw) - desde_pivote
 	rotate_y(giro_yaw)
-	# La vista queda clavada donde la dejaste: el montacargas gira debajo
-	mira_yaw = clampf(mira_yaw - giro_yaw, deg_to_rad(-165.0), deg_to_rad(165.0))
 
 	var adelante := -global_transform.basis.z
 	velocity.x = adelante.x * vel + corrimiento.x / delta
@@ -292,11 +286,14 @@ func _mover_camara(delta: float) -> void:
 	t_vib += delta
 	var vib := 0.0025 + 0.004 * clampf(absf(vel) / VEL_MAX, 0.0, 1.0)
 	camara.position = cam_base + Vector3(sin(t_vib * 53.0) * vib * 0.5, sin(t_vib * 71.0) * vib, 0.0)
+	# Al frente siempre; en reversa (primera persona) mira para atrás sola
+	var atras := vel < -0.15 or (vel <= 0.05 and (Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) and not Input.is_physical_key_pressed(KEY_W))
+	mira_yaw = lerp_angle(mira_yaw, PI if atras and not tercera else 0.0, 4.0 * delta)
 	camara.rotation = Vector3(mira_pitch + cabeceo, mira_yaw, rolido)
 	camara.fov = lerpf(camara.fov, 75.0 + absf(vel) * 1.2, 3.0 * delta)
 	if tercera:
 		# En tercera persona la vista orbita alrededor del montacargas
-		pivote3.rotation = Vector3(mira_pitch - 0.32, mira_yaw, 0.0)
+		pivote3.rotation = Vector3(mira_pitch - 0.32, 0.0, 0.0)
 		brazo3.clear_excluded_objects()
 		brazo3.add_excluded_object(get_rid())
 		for c in carro.get_children():
@@ -529,7 +526,15 @@ func _armar() -> void:
 	for sx in [-0.5, 0.5]:
 		_caja(self, Vector3(sx, 1.5, -0.5), Vector3(0.05, 1.2, 0.05), mat_gris)
 		_caja(self, Vector3(sx, 1.5, 0.95), Vector3(0.05, 1.2, 0.05), mat_gris)
-	_caja(self, Vector3(0, 2.1, 0.225), Vector3(1.2, 0.05, 1.6), mat_gris)
+	# Techo de rejilla (antes era una chapa negra que no dejaba ver para arriba)
+	for i in 7:
+		_caja(self, Vector3(-0.54 + 0.18 * i, 2.1, 0.225), Vector3(0.03, 0.04, 1.6), mat_gris)
+	for sz in [-0.5, 0.95]:
+		_caja(self, Vector3(0, 2.1, sz), Vector3(1.2, 0.05, 0.05), mat_gris)
+	var vidrio := _mat(Color(0.7, 0.85, 0.95), 0.1)
+	vidrio.albedo_color.a = 0.15
+	vidrio.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_caja(self, Vector3(0, 2.11, 0.225), Vector3(1.18, 0.01, 1.5), vidrio)
 
 	# Ruedas
 	# Delanteras fijas (tracción), traseras doblan (dirección)

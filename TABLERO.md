@@ -16,6 +16,11 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-19 Hark (rama `hark/retractil`): retráctil tipo Jungheinrich
+  (`Retractil.gd`): gira sobre el eje, mástil retráctil, uñas manuales (entrar
+  en los huecos, mouse ↕ sube/baja, clics inclinan), cámara fija al frente y
+  atrás en reversa, techo de rejilla. La Hangcha pasa al patio, con volante
+  por mouse, cámara fija y techo de rejilla. Palets de la nave con huecos.
 - 2026-12-19 Hark: CANAL de recepción (Q sobre un palet recibido) y 2
   elevadoristas NPC (`Elevadorista.gd`: Gonzalo y Richard) que lo buscan y lo
   estiban arriba en la nave. Pickers que vacían el nivel A → reposición de
