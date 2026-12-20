@@ -5,7 +5,8 @@ extends CharacterBody3D
 #
 # Controles:
 #   W / S           acelerar / frenar (parado, S va marcha atrás)
-#   Mouse ↔         volante (la cámara queda mirando al frente)
+#   A / D           volante (la cámara queda mirando al frente)
+#   Mantener S      después de 1 s la cámara mira para atrás
 #   Mouse ↕         uñas: mouse hacia ABAJO suben, hacia ARRIBA bajan (también R / F)
 #   Clic izq / der  inclinar el mástil hacia adelante / hacia atrás
 #   Rueda           retráctil: el mástil avanza o vuelve sobre las patas
@@ -51,6 +52,7 @@ var reach := 0.0              # 0 = retraído, 1 = adelante
 var reach_obj := 0.0
 var incl := 0.0
 var acel_actual := 0.0
+var t_s := 0.0                # cuánto hace que mantenés la S
 
 var mastil: Node3D            # se mueve con el retráctil
 var mastil2: Node3D
@@ -88,7 +90,7 @@ var bomba := 0.0
 
 
 func _ready() -> void:
-	position = Vector3(-0.6, 0.05, -21.0)
+	position = Vector3(-1.55, 0.05, -20.0)
 	_armar()
 	_crear_aviso()
 	_crear_audio()
@@ -108,7 +110,7 @@ func _process(delta: float) -> void:
 			estado = "  ·  CARGADO"
 		elif dentro:
 			estado = "  ·  UÑAS ADENTRO: subí con el mouse"
-		aviso.text = "%d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nW/S · mouse ↔ volante · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
+		aviso.text = "%d km/h  ·  uñas %.2f m  ·  incl %+.0f°  ·  retráctil %d cm  ·  rueda %+.0f°%s\nWASD · mouse ↕ uñas · clic izq/der inclinar · rueda retráctil · Shift · Espacio · C · E" % [
 			roundi(absf(vel) * 3.6), altura, rad_to_deg(incl), roundi(reach * (MAST_ATRAS - MAST_ADELANTE) * 100.0), rad_to_deg(direccion), estado]
 		_mover_camara(delta)
 	elif _cerca():
@@ -145,8 +147,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			reach_obj = clampf(reach_obj - 0.25, 0.0, 1.0)
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var fino := 0.45 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0
-		if dentro == null:
-			volante_in = clampf(volante_in - event.relative.x * SENS_VOLANTE * fino, -1.0, 1.0)
 		altura_obj = clampf(altura_obj + event.relative.y * SENS_UNAS * fino, 0.0, minf(ALTURA_MAX, altura_tope))
 
 
@@ -223,11 +223,20 @@ func _entradas(delta: float, cargado: bool) -> void:
 	else:
 		vel = move_toward(vel, 0.0, RODADO * delta)
 
-	# Volante: con las uñas adentro queda trabado al centro
+	# Volante con A / D (al soltar vuelve al centro). Con las uñas adentro, trabado.
+	var lado := 0.0
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+		lado += 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+		lado -= 1.0
 	if dentro:
 		volante_in = move_toward(volante_in, 0.0, 2.5 * delta)
-	elif absf(vel) > 1.2:
-		volante_in = move_toward(volante_in, 0.0, 0.25 * delta)   # se endereza un poquito andando
+	elif lado != 0.0:
+		volante_in = clampf(volante_in + lado * (0.8 if precision else 1.6) * delta, -1.0, 1.0)
+	else:
+		volante_in = move_toward(volante_in, 0.0, 1.8 * delta)
+	var s_sola := gas < 0.0
+	t_s = t_s + delta if s_sola else 0.0
 	var lim := lerpf(DIR_MAX, DIR_MAX_RAPIDO, clampf(absf(vel) / VEL_MAX, 0.0, 1.0))
 	var objetivo := clampf(volante_in * DIR_MAX, -lim, lim)
 	direccion = move_toward(direccion, objetivo, DIR_VEL * delta)
@@ -453,7 +462,7 @@ func _avisar(t: String) -> void:
 # ======================================================================
 
 func _mover_camara(delta: float) -> void:
-	var atras := vel < -0.15 or (vel <= 0.05 and (Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) and not Input.is_physical_key_pressed(KEY_W))
+	var atras := t_s > 1.0     # cámara de reversa: solo mientras mantenés la S
 	var meta_yaw := PI if atras and not tercera else 0.0
 	cam_yaw = lerp_angle(cam_yaw, meta_yaw, 4.0 * delta)
 	# Mira solo hacia las uñas cuando las subís

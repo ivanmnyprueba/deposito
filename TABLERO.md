@@ -16,6 +16,13 @@
 - Filtro VHS (`vhs.gdshader`) existe pero no está conectado.
 
 ## Hecho (resumen, lo más nuevo arriba)
+- 2026-12-19 Hark (rama `hark/canal-recepcion`): CANAL DE RECEPCIÓN de 8 lugares
+  (pasillo 1, al lado del portón 1). Recepcionás ahí y el palet recibe una
+  posición alta (C/D) para el retráctil. Pickers vacían el nivel A (se llevan
+  el vacío) → reposición de arriba hacia abajo. Pedidos con cajas sueltas y
+  palets completos del nivel A. Compañeros (Gonzalo, Richard) hacen las tareas
+  que esperan más de 90 s. Camión abierto en el patio: descarga lateral con la
+  Hangcha. Controles: WASD, mouse ↕ uñas, cámara de reversa manteniendo S 1 s.
 - 2026-12-19 Hark (rama `hark/retractil`): retráctil tipo Jungheinrich
   (`Retractil.gd`): gira sobre el eje, mástil retráctil, uñas manuales (entrar
   en los huecos, mouse ↕ sube/baja, clics inclinan), cámara fija al frente y

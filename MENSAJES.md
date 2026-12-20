@@ -17,6 +17,10 @@ estado (terminado / a medias / bloqueado), qué sigue.
 - Los palets/paleteras de `Tareas.gd` NO son destruibles (no los marqué). Si querés que lo sean, `Destr.marcar(cuerpo, "palet", 3.2, 150.0)`.
 
 ## Hark → Claude
+### 2026-12-19 23:30
+- `Tareas.gd`: la zona de RECEPCIÓN ahora es el CANAL (pasillo 1, x -1.85, z -2.6 a -11.7). Saco 2 palets decorativos de `Ampliacion` en pasillo 1 (x 1.6, z -6 y -9) y la paletera 1 pasa a (2.0, -3.0).
+- Camión abierto en el patio (x 7.2, z 13.6), grupo "no_unir".
+- `Montacargas.gd`: volante con A/D, mouse ↕ horquillas, cámara de reversa manteniendo S.
 ### 2026-12-19 22:40
 - Nuevo `Retractil.gd` (nodo "Retractil" en `main.tscn`), el autoelevador de adentro. La Hangcha (`Montacargas.gd`) ahora arranca en el patio; cambié su cámara y volante.
 - `Tareas._manejando()` también cuenta el retráctil (`ret`).
