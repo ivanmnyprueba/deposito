@@ -366,6 +366,28 @@ static func soltar_carga(palet: RigidBody3D) -> void:
 		rb.sleeping = false
 
 
+## Al apoyar un palet con física, el montacargas todavía lo tiene "adentro" de su
+## caja de choque. Mantenemos la excepción de choque hasta que se separan (lo
+## revisa el ActivadorFisica); si no, Jolt los separaría de golpe.
+static func excepcion_hasta_separar(cb: PhysicsBody3D, cuerpos: Array) -> void:
+	if not is_instance_valid(_activador):
+		return
+	var ya := cb.get_collision_exceptions()
+	for c in cuerpos:
+		if is_instance_valid(c):
+			if not ya.has(c):
+				cb.add_collision_exception_with(c)
+			_activador.pendientes.append([cb, c])
+
+
+## Quita una excepción de choque (todas las copias: Jolt permite repetidas).
+static func quitar_excepcion(cb: PhysicsBody3D, c: PhysicsBody3D) -> void:
+	for i in 4:
+		if not cb.get_collision_exceptions().has(c):
+			return
+		cb.remove_collision_exception_with(c)
+
+
 # ---------- Activador ----------
 
 static func asegurar_activador(n: Node) -> void:

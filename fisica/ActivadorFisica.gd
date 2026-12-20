@@ -26,6 +26,7 @@ const EMPUJADORES := {
 var t := 0.0
 var empujadores: Array = []      # [[CharacterBody3D, masa, fuerza]]
 var t_buscar := 0.0
+var pendientes: Array = []       # [[CharacterBody3D, cuerpo]] excepciones de choque a quitar al separarse
 var activos := 0                 # cuerpos despiertos (para medir)
 var congelados := 0
 
@@ -35,6 +36,7 @@ func _process(delta: float) -> void:
 	if t < CADA:
 		return
 	t = 0.0
+	_revisar_pendientes()
 	var foco := _foco()
 	activos = 0
 	congelados = 0
@@ -73,8 +75,10 @@ func _physics_process(delta: float) -> void:
 		t_buscar = 2.0
 		_buscar_empujadores()
 	for e in empujadores:
+		if not is_instance_valid(e[0]):
+			continue                     # cambio de escena: se borró
 		var cb := e[0] as CharacterBody3D
-		if not is_instance_valid(cb) or not cb.is_inside_tree() or cb.collision_mask == 0:
+		if not cb.is_inside_tree() or cb.collision_mask == 0:
 			continue
 		for i in cb.get_slide_collision_count():
 			var c := cb.get_slide_collision(i)
@@ -124,3 +128,19 @@ func _buscar_empujadores() -> void:
 			if n is CharacterBody3D:
 				var d: Array = EMPUJADORES[nombre]
 				empujadores.append([n, d[0], d[1]])
+
+
+func _revisar_pendientes() -> void:
+	var quedan := []
+	for par in pendientes:
+		var cb = par[0]
+		var c = par[1]
+		if not is_instance_valid(cb) or not is_instance_valid(c):
+			continue
+		if c.has_meta("agarrado"):
+			continue                     # lo volvieron a levantar: la excepción la maneja quien lo lleva
+		if Fisica.aabb_mundo(cb).grow(0.05).intersects(Fisica.aabb_mundo(c)):
+			quedan.append(par)
+		else:
+			Fisica.quitar_excepcion(cb, c)
+	pendientes = quedan

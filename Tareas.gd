@@ -189,6 +189,10 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# F9: escena de prueba de la física de cajas y palets (F9 ahí vuelve al juego)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
+		get_tree().change_scene_to_file.call_deferred("res://pruebas/PruebaFisica.tscn")
+		return
 	if not listo or minijuego != null or estiba != null:
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
@@ -1101,6 +1105,8 @@ func caja_cae(tr: Transform3D, c: Dictionary, empuje: Vector3) -> void:
 	rb.global_transform = tr
 	rb.collision_mask = 1
 	rb.collision_layer = 0
+	# Perfil de física de logística (fisica/perfiles): fricción, rebote, amortiguación
+	Fisica.aplicar(rb, Fisica.perfil("caja_pesada" if c["pesada"] else "caja_mediana"), 0.45 if c["pesada"] else 0.5)   # 18 kg / 6 kg como antes
 	rb.linear_velocity = empuje * 2.0 + Vector3(0, 0.6, 0)
 	rb.angular_velocity = Vector3(rng.randf_range(-3, 3), rng.randf_range(-2, 2), rng.randf_range(-3, 3))
 	cajas_sueltas.append(rb)

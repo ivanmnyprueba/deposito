@@ -83,7 +83,7 @@ func golpe(cuerpo: Node, vel: Vector3, punto: Vector3) -> float:
 		_romper(cuerpo, tipo, vel, punto)
 		return clampf(MASA_MONTACARGAS / (MASA_MONTACARGAS + masa * 0.4), 0.55, 0.97)
 	if tipo in EMPUJABLES:
-		return _empujar(cuerpo, vel, masa)
+		return _empujar(cuerpo, vel, masa, punto)
 	return -1.0
 
 
@@ -115,7 +115,7 @@ func _dano_rack(cuerpo: Node, vel: Vector3, punto: Vector3, masa: float) -> floa
 	return -1.0
 
 
-func _empujar(cuerpo: Node, vel: Vector3, masa: float) -> float:
+func _empujar(cuerpo: Node, vel: Vector3, masa: float, punto := Vector3.INF) -> float:
 	var rb: RigidBody3D = null
 	if cuerpo is RigidBody3D:
 		rb = cuerpo as RigidBody3D
@@ -125,6 +125,8 @@ func _empujar(cuerpo: Node, vel: Vector3, masa: float) -> float:
 	if rb == null:
 		return -1.0
 	_despertar(rb)
+	if rb.is_in_group(Fisica.GRUPO):
+		return _empujar_logistico(rb, vel, punto)
 	# Llevamos al objeto hasta ~80% de la velocidad del montacargas (sin acumular impulsos)
 	var objetivo := Vector3(vel.x, 0.0, vel.z) * 0.8
 	var actual := Vector3(rb.linear_velocity.x, 0.0, rb.linear_velocity.z)
@@ -132,6 +134,26 @@ func _empujar(cuerpo: Node, vel: Vector3, masa: float) -> float:
 	if falta.dot(objetivo) > 0.0:
 		rb.apply_central_impulse(falta * rb.mass)
 	return MASA_MONTACARGAS / (MASA_MONTACARGAS + masa)
+
+
+# Cajas y palets con física de logística (fisica/): el empujón depende de la masa
+# real (lo liviano sale más rápido que el montacargas, lo pesado apenas acompaña)
+# y se aplica en el punto de contacto: si lo agarrás de la punta, gira.
+func _empujar_logistico(rb: RigidBody3D, vel: Vector3, punto: Vector3) -> float:
+	var m := rb.mass
+	var factor := clampf(1.5 * MASA_MONTACARGAS / (MASA_MONTACARGAS + m), 0.35, 1.25)
+	var objetivo := Vector3(vel.x, 0.0, vel.z) * factor
+	var actual := Vector3(rb.linear_velocity.x, 0.0, rb.linear_velocity.z)
+	var falta := objetivo - actual
+	if falta.dot(objetivo) > 0.0:
+		var desde := Vector3.ZERO
+		if punto != Vector3.INF:
+			var ab := Fisica.aabb_mundo(rb)
+			desde = punto
+			desde.y = clampf(punto.y, ab.position.y + 0.05, minf(ab.end.y - 0.02, ab.position.y + 0.5))
+			desde -= rb.global_position
+		rb.apply_impulse(falta * m, desde)
+	return MASA_MONTACARGAS / (MASA_MONTACARGAS + m)
 
 
 func _romper(cuerpo: Node, tipo: String, vel: Vector3, punto: Vector3) -> void:
@@ -241,6 +263,9 @@ func _a_dinamico(cuerpo: StaticBody3D) -> RigidBody3D:
 	rb.add_to_group("destruibles")
 	if cuerpo.is_in_group("palets"):
 		rb.add_to_group("palets")
+	# Palets con perfil de logística: masa y centro de masa reales, cajas sueltas
+	if cuerpo.has_meta("fisica"):
+		Fisica.convertir_palet(rb, cuerpo.get_meta("fisica"))
 	cuerpo.queue_free()
 	_vigilar(rb)
 	return rb
@@ -252,7 +277,9 @@ func _vigilar(rb: RigidBody3D) -> void:
 
 
 func _al_cambiar_sueno(rb: RigidBody3D) -> void:
-	if is_instance_valid(rb) and rb.sleeping:
+	# Los de logística no se congelan al dormirse (si no, no reaccionan a lo que les cae
+	# encima): dormidos ya no cuestan, y el ActivadorFisica los congela si estás lejos.
+	if is_instance_valid(rb) and rb.sleeping and not rb.is_in_group(Fisica.GRUPO):
 		_congelar.call_deferred(rb)
 
 
@@ -265,6 +292,9 @@ func _congelar(rb: RigidBody3D) -> void:
 
 
 func _despertar(rb: RigidBody3D) -> void:
+	if rb.is_in_group(Fisica.GRUPO):
+		Fisica.despertar_columna(rb)    # lo de arriba se despierta también (nada flota)
+		return
 	if rb.freeze and not rb.has_meta("agarrado"):
 		rb.freeze = false
 	rb.sleeping = false

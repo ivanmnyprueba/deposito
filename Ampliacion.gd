@@ -127,6 +127,10 @@ func _agarrar(p: PhysicsBody3D) -> void:
 		p.set_meta("agarrado", true)
 		(p as RigidBody3D).freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		(p as RigidBody3D).freeze = true
+	# Las cajas sueltas de arriba viajan trabadas en el palet (si no, quedarían en el aire)
+	if p is RigidBody3D:
+		for c in Fisica.trabar_carga(p as RigidBody3D):
+			mc.add_collision_exception_with(c)
 	var carro: Node3D = mc.get("carro")
 	p.reparent(carro)
 	p.position = Vector3(0.0, 0.07, -0.5)
@@ -141,7 +145,8 @@ func _soltar() -> void:
 	var p := carga
 	carga = null
 	p.reparent(mc.get_parent())
-	mc.remove_collision_exception_with(p)
+	if not (p is RigidBody3D):
+		mc.remove_collision_exception_with(p)
 	# Lo bajamos hasta que se apoye en el piso o arriba de otro palet
 	var desde := p.global_position + Vector3(0.0, 0.1, 0.0)
 	var q := PhysicsRayQueryParameters3D.create(desde, desde + Vector3(0.0, -8.0, 0.0))
@@ -154,6 +159,10 @@ func _soltar() -> void:
 		(p as RigidBody3D).freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		(p as RigidBody3D).freeze = false
 		(p as RigidBody3D).sleeping = false
+		# Con física, el palet queda pegado a la caja de choque del montacargas:
+		# no chocan entre sí hasta que te alejás (si no, Jolt los separa de golpe)
+		Fisica.excepcion_hasta_separar(mc, [p] + p.get_meta("carga_trabada", []))
+		Fisica.soltar_carga(p as RigidBody3D)
 	var col: CollisionShape3D = mc.get_child(0)
 	(col.shape as BoxShape3D).size = Vector3(1.1, 1.0, 3.3)
 	col.position = Vector3(0.0, 0.5, -0.05)
@@ -622,7 +631,12 @@ func _palet(pos: Vector3, giro: float, capas: int, tipo := 0) -> void:
 	p.rotation_degrees.y = giro
 	p.add_to_group("palets")
 	add_child(p)
-	Destr.marcar(p, "palet", 3.2, 150.0)
+	# Masa real aprox.: madera 22 kg + carga (cartón 48 kg por capa, collar 110, film 90)
+	var kg_capa: float = [48.0, 110.0, 90.0][tipo]
+	Destr.marcar(p, "palet", 3.2, 22.0 + kg_capa * capas)
+	# Física de logística (fisica/Fisica.gd): cuando el montacargas lo empuja,
+	# Destruccion lo pasa a RigidBody y Fisica.convertir_palet le da su perfil.
+	p.set_meta("fisica", {"capas": capas, "tipo": tipo})
 
 	# Base de madera clara
 	_caja(p, Vector3(0, 0.13, 0), Vector3(1.2, 0.04, 1.0), mat_madera)
@@ -645,7 +659,8 @@ func _palet(pos: Vector3, giro: float, capas: int, tipo := 0) -> void:
 				for sx in [-0.3, 0.3]:
 					for sz in [-0.24, 0.24]:
 						var mat := mat_carton_a if rng.randf() < 0.5 else mat_carton_b
-						_caja(p, Vector3(sx, yy + 0.15, sz), Vector3(0.56, 0.29, 0.46), mat)
+						var cj := _caja(p, Vector3(sx, yy + 0.15, sz), Vector3(0.56, 0.29, 0.46), mat)
+						cj.set_meta("caja_estiba", true)   # al pasar a física, cada caja cae por su cuenta
 				yy += 0.3
 
 	# Colisión de todo el palet
